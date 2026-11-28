@@ -684,7 +684,9 @@
         "project_boundary_v3::test_an_absolute_path_inside_the_project_is_inside",
         "project_boundary_v3::test_a_shell_redirection_outside_the_project_is_refused",
         "project_boundary_v3::test_the_out_of_project_refusal_asks_the_user",
-        "skill::test_no_forbidden_research_or_privilege_instructions"
+        "skill::test_no_forbidden_research_or_privilege_instructions",
+        "skill::test_the_skill_says_where_run_output_goes_at_the_step_that_produces_it",
+        "skill::test_the_prohibitions_keep_the_boundary_rule_and_point_at_the_alternative"
       ]
     },
     "44": {

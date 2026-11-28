@@ -464,6 +464,48 @@ def test_the_skill_does_not_promise_what_the_gate_refuses() -> None:
         )
 
 
+def test_the_skill_says_where_run_output_goes_at_the_step_that_produces_it() -> None:
+    """A rule that lives only in the prohibitions list is read after the refusal.
+
+    Measured: within plugin sessions, 44 commands redirected a scratch file outside the project, and
+    the only sentence saying where a scratch file belongs sat 26 to 86 lines away from the steps that
+    produce output — in the contract chapter and in `## Prohibitions`, which is read once the gate has
+    already said no. The refusal is correct; the cost is the turn.
+
+    So the alternative is checked *inside* each phase that keeps output: a reader of the step meets it
+    without turning a page, and the norm cannot be moved back into a single distant sentence without
+    this failing.
+    """
+    text = _skill_text()
+    phase_one = text[text.index("## Phase 1 — BASELINE"):text.index("## Phase 2 — ROUTE")]
+    phase_three = text[text.index("## Phase 3 — RESEARCH"):text.index("## Phase 4 — PROBE")]
+    phase_four = text[text.index("## Phase 4 — PROBE"):text.index("## Phase 5 — DECIDE")]
+
+    for name, section in (
+        ("phase 1", phase_one),
+        ("phase 3", phase_three),
+        ("phase 4", phase_four),
+    ):
+        assert "Raw dumps:" in section or "Raw dumps" in section, (
+            f"{name} does not name the dump directory where it produces output"
+        )
+        assert "logs/" in section, f"{name} does not name logs/ as a destination"
+    assert "refused in every phase" in phase_one, (
+        "phase 1 must say that a write outside the project is refused in every phase, or the "
+        "nearest alternative reads as a preference"
+    )
+
+
+def test_the_prohibitions_keep_the_boundary_rule_and_point_at_the_alternative() -> None:
+    """The prohibitions list states the ban; it must not be the only place that does."""
+    text = _skill_text()
+    section = text.split("## Prohibitions", 1)[-1]
+    assert "Do not write outside the open project" in section
+    assert "Raw dumps:" in section, (
+        "the ban must point at the permitted destination next to itself"
+    )
+
+
 def test_a_probe_is_deleted_once_its_finding_has_a_test() -> None:
     """Probes are temporary by design; the skill must say when they stop being needed.
 

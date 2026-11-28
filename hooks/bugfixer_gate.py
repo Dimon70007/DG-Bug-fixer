@@ -137,12 +137,12 @@ _BLOCKED_REASON_RE: Final[re.Pattern[str]] = re.compile(
 _LOGS_RE: Final[re.Pattern[str]] = re.compile(_PREFIX + r"Логи:[ \t]*(\S[^\n]*)", re.MULTILINE)
 
 #: The ``## Report`` section (invariant 19). The spec's marker table writes it as
-#: ``## Report (поля §7)``, so a parenthetical suffix is allowed: the heading name is what
+#: ``## Report (§7 fields)``, so a parenthetical suffix is allowed: the heading name is what
 #: matters, and an agent transcribing the table must not be refused for the annotation.
 _REPORT_RE: Final[re.Pattern[str]] = re.compile(r"^##[ \t]+Report(?:[ \t]*\([^)]*\))?[ \t]*$", re.MULTILINE)
 
 #: The ``## Remaining`` section (invariant 28). The spec's marker table writes it as
-#: ``## Remaining: <список>``, where ``<список>`` is the placeholder for the handover list;
+#: ``## Remaining: <list>``, where ``<list>`` is the placeholder for the handover list;
 #: a heading carrying that placeholder, or a parenthetical, is still the section.
 _REMAINING_RE: Final[re.Pattern[str]] = re.compile(
     r"^##[ \t]+Remaining(?:[ \t]*:[^\n]*|[ \t]*\([^)]*\))?[ \t]*$", re.MULTILINE
@@ -2023,8 +2023,8 @@ def terminal_status_problems(text: str, status: str) -> list[str]:
     if _REPORT_RE.search(text) is None:
         problems.append(
             f"`STATUS: {status}` without `## Report`. The status and the report are written "
-            "by the same step: Итог, корневая причина, что изменено, таблица результатов, "
-            "остаток, что нужно от оператора, уроки."
+            "by the same step: Summary, root cause, what changed, the results table, the "
+            "remainder, what is needed from the operator, lessons."
         )
 
     if status == "PARTIAL":

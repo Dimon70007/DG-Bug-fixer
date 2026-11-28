@@ -32,13 +32,14 @@ END: Final[str] = "<!-- bug-fixer:project-rule:end -->"
 
 #: The instruction itself. Wording is the draft recorded in spec §18.3, kept verbatim so the rule
 #: and the norm cannot drift; the same text goes into `.mdc`, `AGENTS.md` and `CLAUDE.md`, because a
-#: per-harness wording would be a per-harness judgement about the project's state.
+#: per-harness wording would be a per-harness judgement about the project's state. The text is
+#: English like the rest of the runtime text (ST-15); the chat follows the operator, the file does not.
 BODY: Final[tuple[str, ...]] = (
     "## bug-fixer",
     "",
-    "Проект использует bug-fixer. Перед первой правкой кода запусти `bugfixer doctor` из корня",
-    "проекта. Код возврата не `0` — сначала инициализация по `references/init.md`, потом работа.",
-    "Пока контракт не подтверждён, гейт откажет в правках: это ожидаемый отказ, а не сбой.",
+    "The project uses bug-fixer. Before the first code edit, run `bugfixer doctor` from the project",
+    "root. If the exit code is not `0`, initialise first via `references/init.md`, then work.",
+    "Until the contract is verified the gate will refuse edits: that is an expected refusal, not a bug.",
 )
 
 #: Cursor's rule file, relative to the project root. `alwaysApply` is what makes it reach every

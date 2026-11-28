@@ -160,7 +160,7 @@ def inspect(project: Path) -> Readiness:
     missing = tuple(name for name in contract.REQUIRED_FIELDS if name not in report.values)
     reasons: list[str] = []
     if not contract.has_suite(text):
-        reasons.append("в контракте `Full suite: none` — набора тестов нет")
+        reasons.append("the contract has `Full suite: none` — there is no test suite")
 
     state = READY
     if report.problems:
@@ -209,20 +209,20 @@ def message(readiness: Readiness) -> str:
         return ""
 
     if readiness.state == NO_CONTRACT:
-        reason = f"`{contract.CONTRACT_NAME}` не найден"
+        reason = f"`{contract.CONTRACT_NAME}` was not found"
     elif readiness.state == UNVERIFIED:
-        reason = f"контракт не подтверждён (`Contract verified by: {contract.UNVERIFIED}`)"
+        reason = f"the contract is not verified (`Contract verified by: {contract.UNVERIFIED}`)"
     elif readiness.state == NO_LEDGER:
-        pattern = readiness.ledger_pattern or "<не задан>"
-        reason = f"леджер по `{pattern}` не найден — создай файл задачи"
+        pattern = readiness.ledger_pattern or "<not set>"
+        reason = f"no ledger matches `{pattern}` — create the task file"
     else:
         parts = list(readiness.extra_reasons)
         if readiness.missing:
             names = ", ".join(f"`{name}`" for name in readiness.missing)
-            parts.append(f"не заполнено: {names}")
-        reason = "; ".join(parts) or "контракт не проходит проверку"
+            parts.append(f"not filled in: {names}")
+        reason = "; ".join(parts) or "the contract does not pass validation"
 
     return (
-        f"bug-fixer: проект не готов — {reason}. Правки кода гейт отклонит. "
-        "Пройди `references/init.md`, затем `bugfixer doctor` до кода `0`."
+        f"bug-fixer: the project is not ready — {reason}. The gate will refuse code edits. "
+        "Work through `references/init.md`, then `bugfixer doctor` until it exits `0`."
     )

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase state machine for a bug-fixer ledger (TASK-081 ST-2, TASK-085 Ж-2).
+"""Phase state machine for a bug-fixer ledger (TASK-081 ST-2, TASK-085 G-2).
 
 The ledger records findings; it cannot say which phase the run is in, and a hook
 cannot infer it. This CLI owns the *transitions* between phases and appends each one to

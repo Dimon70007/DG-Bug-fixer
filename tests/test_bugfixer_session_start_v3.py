@@ -152,7 +152,7 @@ def test_an_unverified_contract_is_a_different_reason_from_a_missing_one(
     state = readiness.inspect(ready_project)
     assert state.state == readiness.UNVERIFIED
     message = readiness.message(state)
-    assert "не подтверждён" in message
+    assert "not verified" in message
     assert "references/init.md" in message
 
 
@@ -163,7 +163,7 @@ def test_a_project_without_a_suite_is_named(readiness, ready_project: Path) -> N
         VERIFIED_CONTRACT.replace("Full suite: make test", "Full suite: none"), encoding="utf-8"
     )
     message = readiness.message(readiness.inspect(ready_project))
-    assert "набора тестов нет" in message
+    assert "no test suite" in message
 
 
 def test_a_contract_with_no_ledger_file_is_named(readiness, ready_project: Path) -> None:
@@ -171,7 +171,7 @@ def test_a_contract_with_no_ledger_file_is_named(readiness, ready_project: Path)
     (ready_project / "tasks" / "TASK-1.md").unlink()
     state = readiness.inspect(ready_project)
     assert state.state == readiness.NO_LEDGER
-    assert "леджер" in readiness.message(state)
+    assert "ledger" in readiness.message(state)
 
 
 def test_doctor_and_the_hook_share_one_implementation(readiness, ready_project: Path) -> None:

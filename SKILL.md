@@ -102,9 +102,18 @@ counterparts:
 
 | Action | Cursor | OpenClaw | Claude Code | Codex | OpenCode |
 |---|---|---|---|---|---|
+| read a file | `Read` | built-in read | `Read` | — | `read` |
+| find a string across files | `Grep` | built-in search | `Grep` | — | `grep` |
+| find files by name | `Glob` | built-in search | `Glob` | — | `glob` |
 | write/modify a file | `Write` | `apply_patch` | `Write`, `Edit` | `apply_patch` | `write`, `edit` |
 | run a command | `Shell` | `exec` | `Bash` | `Bash` | `bash` |
 | search the web | `WebSearch` | built-in search | `WebSearch` | — | `webfetch` |
+
+**The three reading rows come first on purpose.** They are the tools the gate classifies as reads and
+can never refuse, they cost one call, and they leave no refusal in the journal. A `python3 -c` that
+prints a field is the same question asked in the one form the gate cannot verify — so the whole
+distance between "read the file" and "write a program to read the file" is the row an operator forgets
+to write down.
 
 Cursor has no separate `Edit`: an edit arrives as `Write`. So do not branch on a tool name when the
 meaning of the action will do.
@@ -738,6 +747,34 @@ the agent.
 neither `python3 -c "…"`, nor `python3 - <<'PY' … PY`, nor `bash -c "…"`. The refusal is issued on
 the **form**, not the content, and in any phase: the gate does not read the program, so "this `-c`
 is safe" is an assertion it cannot check. The refusal is the same in phase 1 and in phase 4.
+
+**Reach for a tool, not a program.** A `-c` was written 16 times in the measured sessions, and almost
+every time the agent wanted to *read* something: a field, a count, the first lines of a file. The
+harness already has a tool for that, and it costs nothing — `Read`, `Grep`, `Glob`, and the search
+tool — because the gate classifies them as reads and never refuses them. Use the tool first; a shell
+reader (`rg`, `head`, `sed -n`, `awk`, `python3 -m json.tool`) is the second choice, for the shape a
+tool cannot express, like a line count or a JSON validity check.
+
+| The question | The tool | The shell reader, if a tool will not do |
+|---|---|---|
+| what is in this file | `Read` | `head -40 file`, `sed -n '1,60p' file` |
+| where does this string appear | `Grep` | `rg -n 'pattern' file` |
+| what surrounds it | `Grep` with context | `rg -n -A3 -B3 'pattern' file` |
+| which files match a name | `Glob` | `rg --files -g '*.py'` |
+| how many matches | — | `rg -c 'pattern' file` |
+| is this JSON well-formed | — | `python3 -m json.tool file` |
+| one count over a pattern | — | `awk '/pattern/ {n++} END {print n}' file` |
+
+The examples name a **field of a data file** — a JSON key, a column, a table row — not a secret. That
+distinction is not decoration: **secrets are out of scope for every reader in this table.** Their
+values are never printed, never searched for and never written into a record; the only thing that may
+be said about one is whether it is configured (§"Secrets in logs"), and a search query never carries
+a secret, a token or personal data (§"Prohibitions"). If an answer needs a secret's value, that
+question does not have an answer you may look up.
+
+Reach for `python3 -c` in neither case. When the answer genuinely needs arithmetic over the parsed
+structure, it is a **file**: `probes/<name>.py`, run by name. A program written to parse a file once
+is a program that will be re-derived twice.
 
 **What to do instead — four steps, all mandatory.**
 

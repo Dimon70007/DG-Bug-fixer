@@ -280,7 +280,12 @@ def test_the_journal_is_ignored_in_the_plugin_tree() -> None:
     """
     rules = (_SKILL / ".gitignore").read_text(encoding="utf-8").splitlines()
     patterns = {line.strip() for line in rules if line.strip() and not line.startswith("#")}
-    for name in ("TASK-999.md.bugfixer.jsonl", "TASK-999.md.bugfixer.json"):
+    for name in (
+        "TASK-999.md.bugfixer.jsonl",
+        "TASK-999.md.bugfixer.json",
+        # The archive a legacy split writes (TASK-086 R2): same local history, same ban.
+        "TASK-999.md.bugfixer.jsonl.old",
+    ):
         assert any(
             fnmatch.fnmatch(name, pattern) for pattern in patterns
         ), f"{name} is not ignored by {_SKILL / '.gitignore'}: {sorted(patterns)}"

@@ -506,6 +506,96 @@ def test_the_prohibitions_keep_the_boundary_rule_and_point_at_the_alternative() 
     )
 
 
+def test_the_skill_offers_a_reader_before_the_script_route() -> None:
+    """A prohibition needs the cheap alternative next to it, and the cheapest one is a tool.
+
+    Measured 2026-11-28 (TASK-086): 16 of the 28 `phase-ban`/`inline-script` refusals were a
+    `python3 -c` used to read a file — print a field, count the entries, show a slice. The skill's only
+    alternative was the four-step route (write a file, lint it, run it), which is right for a program
+    and absurd for "what is in this JSON". Reaching for the heavy route is what produced the next
+    `-c`.
+
+    The order matters and is checked here: a **harness tool** first (`Read`, `Grep`, `Glob`, search),
+    a shell reader second, a file third. The harness tools are the ones the gate classifies as reads
+    and can never refuse (`probes/st19_harness_readers.py`: all five allowed in phase 1).
+    """
+    text = _skill_text()
+    section = text.split("**Inline scripts are forbidden", 1)[1].split(
+        "**What to do instead", 1
+    )[0]
+    for tool_name in ("`Read`", "`Grep`", "`Glob`"):
+        assert tool_name in section, (
+            f"the inline-script section never offers the harness tool {tool_name}"
+        )
+    for reader in ("rg -n", "rg -c", "python3 -m json.tool", "head -40", "awk", "probes/<name>.py"):
+        assert reader in section, f"the inline-script section never offers {reader!r}"
+    assert section.index("`Read`") < section.index("rg -n"), (
+        "a harness tool must come before a shell reader: it cannot be refused at all"
+    )
+    assert "not a program" in section or "not a secret" in section, (
+        "the section must separate a question about a file from a program"
+    )
+
+
+def test_the_reader_table_excludes_secrets_explicitly() -> None:
+    """The table names JSON fields, and a reader must not take that as licence to look up a secret.
+
+    Operator's reading, 2026-11-29 00:17: a skill that shows `rg -n '"key"'` without a boundary reads
+    as advice to hunt credentials, and the gate refusing that is not a false positive. The skill
+    therefore states, in the same section, that secrets are out of scope for every reader, that only
+    their configuration may be reported, and that a search query never carries one.
+
+    Checked as content, not as wording: the prohibition, the allowed statement, and the search rule
+    all have to be inside the section a reader of the reader table is looking at.
+    """
+    text = _skill_text()
+    section = text.split("**Reach for a tool, not a program", 1)[1].split(
+        "**What to do instead", 1
+    )[0]
+    assert "data file" in section, (
+        "the table must say its examples are fields of a data file, not credentials"
+    )
+    assert "secrets are out of scope" in section.lower(), (
+        "the reader table must exclude secrets in as many words"
+    )
+    assert "configured" in section, (
+        "the section must allow exactly one statement about a secret — whether it is configured"
+    )
+    assert "search query" in section, (
+        "the section must repeat the rule that a search query never carries a secret"
+    )
+    for forbidden in ("echo $", "print(os.environ"):
+        assert forbidden not in section, (
+            f"the reader section shows a way to print a value: {forbidden!r}"
+        )
+
+
+def test_the_tool_table_names_the_read_tools() -> None:
+    """The table existed without a reading row, and that omission is what the refusals measured.
+
+    Operator's question, 2026-11-29 00:33: was the cost of reading a file a gate defect or missing
+    information? Measured: **0 of 98 refusals name a read tool** — `write` 62, `shell` 33, `delete` 3
+    — and the gate allows `Read`, `Grep`, `Glob` and search in every phase
+    (`probes/st19_read_tool_refusals.py`). So the gate never forbade reading; the skill's per-harness
+    table listed only writing, running and web search, and an agent that reads it to learn its
+    vocabulary never learns it may simply read the file.
+
+    The rows are checked in order as well as in content: reading first, because that is the tool an
+    agent reaching for `python3 -c` did not know it had.
+    """
+    text = _skill_text()
+    section = text[
+        text.index("**Tool names per environment.**") : text.index("## The state machine")
+    ]
+    for action in ("read a file", "find a string across files", "find files by name"):
+        assert action in section, f"the tool table has no row for {action!r}"
+    assert section.index("read a file") < section.index("write/modify a file"), (
+        "reading must come before writing: it is the row whose absence produced the `-c` habit"
+    )
+    for tool_name in ("`Read`", "`Grep`", "`Glob`"):
+        assert tool_name in section, f"the tool table never names {tool_name}"
+
+
 def test_a_probe_is_deleted_once_its_finding_has_a_test() -> None:
     """Probes are temporary by design; the skill must say when they stop being needed.
 

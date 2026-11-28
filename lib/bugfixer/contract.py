@@ -968,8 +968,14 @@ def _detect_test_command(project: Path) -> str:
 
 
 #: The journal must stay out of git in every project that runs the plugin (invariant 35), and the
-#: project's own `.gitignore` is the only place that can say so.
-JOURNAL_IGNORE_RULES: Final[tuple[str, ...]] = ("*.bugfixer.jsonl", "*.bugfixer.json")
+#: project's own `.gitignore` is the only place that can say so. The `.old` variant is the same
+#: history under another name: it holds legacy refusal records moved out of a journal (TASK-086 R2),
+#: and an archive that is committed is a journal that is committed.
+JOURNAL_IGNORE_RULES: Final[tuple[str, ...]] = (
+    "*.bugfixer.jsonl",
+    "*.bugfixer.json",
+    "*.bugfixer.jsonl.old",
+)
 
 #: Mode for a file this module creates (§5.9: no world access). Declared here rather than imported
 #: from `perms` because this module is deliberately standalone — tests and `bin/bugfixer` load it

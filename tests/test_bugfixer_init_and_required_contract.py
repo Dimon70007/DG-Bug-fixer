@@ -341,12 +341,18 @@ def test_init_appends_to_an_existing_gitignore_without_losing_it(
 
 
 def test_init_is_idempotent_about_gitignore(tmp_path: Path, empty_home: Path) -> None:
-    """Running init twice must not stack duplicate rules."""
+    """Running init twice must not stack duplicate rules.
+
+    Counted as whole lines, not as substrings: `*.bugfixer.jsonl.old` — the archive a legacy
+    journal split writes — contains `*.bugfixer.jsonl`, so a substring count reported a duplicate
+    that was not there. Measured 2026-11-28 (TASK-086 R2), when the third rule was added.
+    """
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
     (tmp_path / "bug-fixer.project.md").unlink()
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
     text = (tmp_path / ".gitignore").read_text(encoding="utf-8")
-    assert text.count("*.bugfixer.jsonl") == 1, text
+    rules = [line.strip() for line in text.splitlines()]
+    assert rules.count("*.bugfixer.jsonl") == 1, text
 
 
 def test_init_warns_when_the_ledger_pattern_matches_nothing(

@@ -124,6 +124,72 @@ def test_a_test_write_inside_the_project_is_still_allowed(gate, project: Path) -
     assert verdict.allow, verdict.reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -i 's/a/b/' tests/test_a.py",
+        "sed -i.bak 's/a/b/' tests/test_a.py",
+        "sed -i '' 's/a/b/' tests/test_a.py",
+        "sed -i '' -e 's/a/b/' tests/test_a.py",
+        "perl -i -pe 's/a/b/' tests/test_a.py",
+    ],
+)
+def test_a_test_edit_through_the_shell_is_not_a_code_edit(gate, project: Path, command: str) -> None:
+    """The same edit must not change verdict because of the tool that carries it.
+
+    Measured 2026-11-28 (TASK-086): `sed -i 's/a/b/' tests/test_a.py` was refused as a code edit in
+    phase 1, in a session whose task was to fix a test. The reason was not the file — `_test_paths`
+    lists `tests/` — but the sed *expression*: `_shell_write_targets` collected `s/a/b/` as a write
+    target, and a line is a code edit if **any** target is outside the test paths. So a test could be
+    written with a write tool in phase 1 and not with the shell, for a reason that names a pattern
+    nobody is writing to.
+
+    The fix belongs in the target reader, not in the phase rule: the first argument after `-i` is the
+    substitution pattern, never a destination.
+    """
+    verdict = _verdict(gate, project, "shell", {"command": command})
+    assert verdict.allow, verdict.reason
+
+
+def test_the_sed_expression_is_not_read_as_a_write_target(gate) -> None:
+    """The mechanism, checked directly: the pattern must not reach the target list."""
+    targets = gate._shell_write_targets("sed -i 's/a/b/' tests/test_a.py")
+    assert "tests/test_a.py" in targets, targets
+    assert not [target for target in targets if target.startswith("s/")], targets
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("cp src/a.py logs/dumps/a.py.before", False),
+        ("cp src/a.py logs/a.py.before", False),
+        ("mv src/a.py src/b.py", True),
+        ("cp src/a.py src/b.py", True),
+        # A move removes its source: dropping it would let code be renamed into a `.txt` and pass
+        # as a documentation write. Measured before the source was restored to the destination list.
+        ("mv src/a.py notes.txt", True),
+        ("mv src/a.py probes/draft.py.txt", True),
+    ],
+)
+def test_a_backup_into_a_log_directory_is_not_a_code_edit(
+    gate, project: Path, command: str, expected: bool
+) -> None:
+    """A copy's *source* is read, not written; only the destination is judged.
+
+    Measured 2026-11-28 (TASK-086): `mkdir -p logs/st15 && cp .cursor/hooks.json
+    logs/st15/hooks.json.before` was refused in phase 1. Invariant 45 opens the log directory in
+    every phase, and the dump rule requires **every** target to be a dump — so the source of the
+    `cp` disqualified the destination's own permission. The agent was making the backup the
+    previous instruction had just asked for.
+
+    `mv` and `cp` inside the source tree stay code edits: the destination is still code. And a
+    **move** keeps its source in the destination list, because a move deletes it — the asymmetry was
+    found by measuring the bypass this fix would otherwise have opened.
+    """
+    verdict = _verdict(gate, project, "shell", {"command": command})
+    assert verdict.allow is not expected, verdict.reason
+
+
 def test_an_absolute_path_inside_the_project_is_inside(gate, project: Path) -> None:
     """An agent may address its own project absolutely; that is not "outside"."""
     inside = project.parent / "tests" / "test_b.py"
@@ -180,6 +246,41 @@ def test_rsync_inside_the_project_is_still_a_phase_matter(gate, project: Path) -
     verdict = _verdict(gate, project, "shell", {"command": "rsync -a src/ backup/"})
     assert not verdict.allow
     assert "Phase 1" in verdict.reason
+
+
+# --- R3: a read-only `git stash` subcommand is not a write -------------------
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("git stash list", False),
+        ("git stash show -p", False),
+        ("git status --porcelain x; git stash list | head -3", False),
+        ("git stash push a.py -m fix", True),
+        ("git stash pop", True),
+        ("git stash drop", True),
+        ("git checkout -- a.py", True),
+        ("git reset --hard", True),
+    ],
+)
+def test_a_read_only_stash_subcommand_is_not_a_write(
+    gate, command: str, expected: bool
+) -> None:
+    """`git stash` is a namespace, not a verb: `list` reads, `push` writes.
+
+    Measured 2026-11-28 (TASK-086 R3): two of the 48 refusals an agent earned were
+    `phase-ban` on commands that only read, and one of them was
+    `git status --porcelain SKILL.md; git stash list | head -3; …`. The pattern listed
+    `stash` as a verb, so the whole line became a write and phase 1 forbade a read — the
+    only class where the gate is demonstrably wrong rather than noisy.
+
+    The fix is the verb list the archivers already use: `list` and `show` read, everything
+    that touches the stash entries or the working tree writes. The asymmetry is deliberate —
+    a false deny is noise, a false allow is a bypass — so an unknown subcommand stays a write.
+    """
+    is_write, _ = gate._is_write_attempt("shell", {"command": command})
+    assert is_write is expected, f"{command} classified as write={is_write}"
 
 
 # --- the refusal is a request to the person ---------------------------------

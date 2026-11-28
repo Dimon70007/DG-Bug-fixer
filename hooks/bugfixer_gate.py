@@ -197,11 +197,18 @@ _DISCARD_TARGET_RE: Final[str] = r"/dev/(?:null|zero|std(?:in|out|err))\b|[>&]-"
 #: are excluded, because `--list`/`--version` cannot be confused with `xf`/`czf`.
 _ARCHIVE_READ_FLAGS: Final[str] = r"(?!-{1,2}(?:--list|--version|--help|--usage)\b)"
 
+#: `git stash` is a namespace, not a verb. `list` and `show` read the stash; every other
+#: subcommand moves or deletes entries, and an unknown one stays a write — the same asymmetry as
+#: the archive flags above, for the same reason. Measured 2026-11-28 (TASK-086 R3): a line made of
+#: `git status …; git stash list | head -3` was refused as a code edit in phase 1, which is the
+#: only class of refusal where the gate is demonstrably wrong rather than merely noisy.
+_STASH_READ: Final[str] = r"(?!\s+(?:list|show)\b)"
+
 _WRITE_COMMAND_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:^|[;&|]\s*)(?:"
     rf"tar\s+{_ARCHIVE_READ_FLAGS}|unzip\s+(?!-l\b)|cpio\s+(?!-t\b)|rsync|scp|"
-    r"rm|mv|cp|install|tee|touch|mkdir|rmdir|truncate|sed\s+-i|perl\s+-i|"
-    r"dd\s+of=|chmod|chown|ln\s+-s|git\s+(?:apply|checkout|restore|reset|stash|commit)"
+    r"rm|mv|cp|install|tee|touch|mkdir|rmdir|truncate|sed\s+-i[^\s]*|perl\s+-i[^\s]*|"
+    rf"dd\s+of=|chmod|chown|ln\s+-s|git\s+(?:apply|checkout|restore|reset|commit)|git\s+stash{_STASH_READ}"
     r")\b"
     rf"|>>?\s*(?!(?:{_DISCARD_TARGET_RE}))[^&|\s]"
 )
@@ -666,8 +673,8 @@ _REDIRECT_TARGET_RE: Final[re.Pattern[str]] = re.compile(
 #: phase rule, not a cosmetic omission, so the archivers and copy tools come first in the list.
 _WRITE_TARGET_COMMANDS_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:^|[;&|]\s*)(?:rsync|tar|unzip|cpio|scp|install|mv|cp|rm|tee|touch|mkdir|rmdir|truncate"
-    r"|sed\s+-i|perl\s+-i|dd|chmod|chown|ln\s+-s"
-    r"|git\s+(?:apply|checkout|restore|reset|stash|commit))\b"
+    r"|sed\s+-i[^\s]*|perl\s+-i[^\s]*|dd|chmod|chown|ln\s+-s"
+    rf"|git\s+(?:apply|checkout|restore|reset|commit)|git\s+stash{_STASH_READ})\b"
     r"([^\n;&|]*)"
 )
 
@@ -2782,8 +2789,9 @@ def _shell_write_targets(command: str) -> list[str]:
     Returns:
         Candidate destination paths, in command order; empty when none is named.
     """
-    targets = [match.group(1) for match in _REDIRECT_TARGET_RE.finditer(_syntax_only(command))]
-    for match in _WRITE_TARGET_COMMANDS_RE.finditer(_syntax_only(command)):
+    skeleton = _syntax_only(command)
+    targets = [match.group(1) for match in _REDIRECT_TARGET_RE.finditer(skeleton)]
+    for match in _WRITE_TARGET_COMMANDS_RE.finditer(skeleton):
         # A write verb is syntax, so it is found in the unquoted skeleton; its ARGUMENTS must
         # be sliced from the original, or a quoted path loses its quoting. `shlex` is used
         # rather than `str.split`, because a path may contain a space: `rm -f "my file.py"`
@@ -2795,11 +2803,101 @@ def _shell_write_targets(command: str) -> list[str]:
             # An unbalanced quote cannot be tokenised; falling back to splitting is what the
             # code did before, and it is still better than losing the target entirely.
             tokens = segment.split()
-        for token in tokens:
-            if token.startswith("-"):
+        # The verb decides which arguments are destinations. `sed -i 's/a/b/' tests/t.py` names one
+        # destination and one pattern; collecting the pattern made the line a code edit wherever
+        # the file was, which refused a phase-1 test edit — the edit phase 1 exists for (TASK-086).
+        # The verb is the token before the captured arguments. `group(0)` begins with the separator
+        # (`& cp …`), so splitting it gave an empty verb and every `cp` source was treated as a
+        # destination — measured on `mkdir -p logs && cp a logs/b.before`. The verb is read from
+        # the skeleton up to the arguments, skipping the flags that follow it (`sed -i`, `ln -s`).
+        verb_match = re.search(
+            r"(?:rsync|tar|unzip|cpio|scp|install|mv|cp|rm|tee|touch|mkdir|rmdir|truncate|dd"
+            r"|chmod|chown|ln|sed|perl|git)(?:\s+-{1,2}[\w.-]+)*$",
+            skeleton[: match.start(1)].rstrip(),
+        )
+        verb = verb_match.group(0).split()[0] if verb_match else ""
+        in_place = verb in {"sed", "perl"}
+        # `chmod`/`chown` take a mode or owner first; `dd` writes only its `of=` operand.
+        skip_first = verb in {"chmod", "chown"}
+        only_of = verb == "dd"
+        script_taken = False
+        positional = [
+            (index, token)
+            for index, token in enumerate(tokens)
+            if not token.startswith("-") and token.strip() != ""
+        ]
+        for order, (_, token) in enumerate(positional):
+            if in_place:
+                if not script_taken:
+                    # The first positional argument of `sed -i` / `perl -i` is the script, not a
+                    # path. macOS spells "no backup" as an empty argument, which is dropped above
+                    # rather than eating this slot — measured on the one recorded command that used
+                    # the form, where the pattern took the script's place and the edit was refused.
+                    script_taken = True
+                    continue
+            if skip_first and order == 0:
+                continue
+            if only_of and not token.startswith("of="):
                 continue
             targets.append(token[3:] if token.startswith("of=") else token)
     return targets
+
+
+def _shell_write_destinations(command: str) -> list[str]:
+    """Destinations of a shell command, with copy sources removed.
+
+    A copy names a source that is *read* and a destination that is *written*: `cp src/a.py
+    logs/x.before` writes one file and reads another. The dump rule and the prose rule ask "is this
+    write allowed", so they must see only the destination — otherwise the source disqualifies a
+    destination that is open in every phase (TASK-086: the agent's backup into `logs/` was refused
+    because the file it copied from was code).
+
+    The phase rule keeps the full list: `mv src/a.py probes/x.py` writes only `probes/x.py`, and a
+    new file under `probes/` is allowed in every phase (§5.6), so judging destinations alone there
+    would let production code be moved past the phase ban by renaming it. That bypass was measured
+    before this helper existed.
+
+    Args:
+        command: Shell command line.
+
+    Returns:
+        Candidate destinations, in command order; the full target list when no copy verb is present.
+    """
+    skeleton = _syntax_only(command)
+    destinations: list[str] = [
+        match.group(1) for match in _REDIRECT_TARGET_RE.finditer(skeleton)
+    ]
+    for match in _WRITE_TARGET_COMMANDS_RE.finditer(skeleton):
+        segment = command[match.start(1) : match.end(1)]
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            tokens = segment.split()
+        verb_match = re.search(
+            r"(?:rsync|tar|unzip|cpio|scp|install|mv|cp|rm|tee|touch|mkdir|rmdir|truncate|dd"
+            r"|chmod|chown|ln|sed|perl|git)(?:\s+-{1,2}[\w.-]+)*$",
+            skeleton[: match.start(1)].rstrip(),
+        )
+        verb = verb_match.group(0).split()[0] if verb_match else ""
+        in_place = verb in {"sed", "perl"}
+        positional = [token for token in tokens if not token.startswith("-") and token.strip()]
+        if in_place and positional:
+            positional = positional[1:]
+        if verb in {"cp", "install", "ln", "rsync", "scp"} and positional:
+            # A copy leaves the source intact, so only the last positional argument is written:
+            # `cp a b c dir/` writes `dir/`.
+            positional = positional[-1:]
+        elif verb == "mv" and len(positional) > 1:
+            # A move **removes** the source. Keeping only the destination would let
+            # `mv src/a.py notes.txt` pass as a documentation write — the code disappears and the
+            # rule sees a `.txt`. Measured: the same shape as the retirement of a draft file, which
+            # is legitimate only because a moved file keeps its content in a place the phase rule
+            # can still see.
+            destinations.extend(positional[:-1])
+            positional = positional[-1:]
+        for token in positional:
+            destinations.append(token[3:] if token.startswith("of=") else token)
+    return destinations
 
 
 def _addresses_ledger(detail: str, ledger: Path) -> bool:
@@ -3001,7 +3099,7 @@ def _is_doc_write(detail: str, ledger: Path, root: Path, tool: str) -> bool:
     Returns:
         ``True`` when all targets are documentation and none is the changelog.
     """
-    targets = _shell_write_targets(detail) if tool in _SHELL_TOOLS else [detail]
+    targets = _shell_write_destinations(detail) if tool in _SHELL_TOOLS else [detail]
     if not targets:
         return False
     for target in targets:
@@ -3028,7 +3126,7 @@ def _is_raw_dump_write(detail: str, ledger: Path, tool: str) -> bool:
     Returns:
         ``True`` when every target looks like a log destination.
     """
-    targets = _shell_write_targets(detail) if tool in _SHELL_TOOLS else [detail]
+    targets = _shell_write_destinations(detail) if tool in _SHELL_TOOLS else [detail]
     if not targets:
         return False
     dumps = _raw_dump_paths(ledger)

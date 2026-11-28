@@ -13,7 +13,7 @@ enough to earn a second format, and a second format drifts from the first.
 | Field | Value |
 |---|---|
 | Rank | <1..n, order of probing> |
-| Status | derived (не редактируется) |
+| Status | derived (not edited) |
 | Proposed | F<m> — the record that introduced this hypothesis |
 | Origin | description / logs+search |
 | Mechanism | <how the cause produces the symptom> |
@@ -75,12 +75,12 @@ must not be permanent.
 ## Minimal example
 
 ```markdown
-### H2 — Второй вызывающий сбрасывает чужой ключ
+### H2 — A second caller invalidates somebody else's key
 
 | Field | Value |
 |---|---|
 | Rank | 3 |
-| Status | derived (не редактируется) |
+| Status | derived (not edited) |
 | Proposed | F4 |
 | Origin | logs+search |
 | Mechanism | caller B calls invalidate() with its own key, and the shared cache resets key A |

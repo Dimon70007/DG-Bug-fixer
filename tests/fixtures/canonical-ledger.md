@@ -1,10 +1,10 @@
 ## Task
-После перезаписи кеш иногда отдаёт старое значение; в выдаче бывают дубли.
+After an overwrite the cache sometimes serves a stale value; the output also contains duplicates.
 
 ## Clarifications
-Q: На каком входе воспроизводится?  A: overwrite ключа, затем read
-Q: Как выглядит правильное поведение?  A: read сразу после write — новое значение, без дублей
-Q: Каким тестом проверите?  A: test_cache_ttl + test_no_duplicates
+Q: On which input does it reproduce?  A: overwrite a key, then read
+Q: What does correct behaviour look like?  A: a read right after a write — the new value, no duplicates
+Q: Which test will you use?  A: test_cache_ttl + test_no_duplicates
 
 ## Iteration 1
 
@@ -20,7 +20,7 @@ Q: Каким тестом проверите?  A: test_cache_ttl + test_no_dupl
 
 FAILING TEST: pytest tests/test_cache_ttl.py -> failed
 FAILING TEST: pytest tests/test_no_duplicates.py -> failed
-BASELINE: 1652/1654, красные: test_cache_ttl, test_no_duplicates; test_b (флейкует)
+BASELINE: 1652/1654, red: test_cache_ttl, test_no_duplicates; test_b (flaky)
 
 ### F2 — route
 | Field | Value |
@@ -30,24 +30,24 @@ BASELINE: 1652/1654, красные: test_cache_ttl, test_no_duplicates; test_b 
 | Responds to | F1 |
 | Supersedes | — |
 | Iteration | 1 |
-| Outcome | ROUTED: H0 создана |
+| Outcome | ROUTED: H0 created |
 
-### H0 — Лок не освобождается после write
+### H0 — The lock is not released after a write
 | Field | Value |
 |---|---|
 | Rank | 1 |
-| Status | derived (не редактируется) |
+| Status | derived (not edited) |
 | Proposed | F2 |
 | Origin | description |
-| Mechanism | ветка ошибки пропускает unlock |
-| Prediction | в логах нет unlock на пути overwrite |
-| Discriminator | — (пока единственная) |
+| Mechanism | the error branch skips the unlock |
+| Prediction | the logs show no unlock on the overwrite path |
+| Discriminator | — (the only one so far) |
 
 #### Records
 - F2 → PROPOSED
 - F3 → REFUTED
 
-### F3 — Проба H0: unlock есть
+### F3 — Probe of H0: the unlock is there
 | Field | Value |
 |---|---|
 | Kind | probe |
@@ -57,18 +57,18 @@ BASELINE: 1652/1654, красные: test_cache_ttl, test_no_duplicates; test_b 
 | Iteration | 1 |
 | Outcome | REFUTED |
 
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | Before | After | Threshold | Verdict |
 |---|---|---|---|---|---|---|
-| test_cache_ttl | stale после write | stale_hits | 7 | 7 | 0 | без изменений |
+| test_cache_ttl | stale after a write | stale_hits | 7 | 7 | 0 | unchanged |
 
 ФАКТ (RED): pytest tests/test_cache_ttl.py tests/test_no_duplicates.py -> 2 failed
-ФАКТ (логи): unlock вызывается на всех четырёх ветках — механизм H0 отсутствует
+ФАКТ (логи): the unlock is called on all four branches — the H0 mechanism is absent
 Bug: stable
 Attempt 1 consumed
 Secrets scan: clean
-ФАКТ (GREEN): pytest -> 1652 passed, 2 failed (те же)
+ФАКТ (GREEN): pytest -> 1652 passed, 2 failed (the same two)
 Revert: src/lock.py
-NEW INFORMATION: лок не при чём; дубли и stale остаются — нужно исследование
+NEW INFORMATION: the lock is not involved; the duplicates and the stale value remain — research needed
 
 ### F4 — research
 | Field | Value |
@@ -80,39 +80,39 @@ NEW INFORMATION: лок не при чём; дубли и stale остаются
 | Iteration | 1 |
 | Outcome | RESEARCH: H1, H2 |
 
-Merge: none — Prediction H1 и H2 различаются
+Merge: none — the H1 and H2 predictions differ
 
-### H1 — Инвалидация до commit
+### H1 — Invalidation happens before the commit
 | Field | Value |
 |---|---|
 | Rank | 2 |
-| Status | derived (не редактируется) |
+| Status | derived (not edited) |
 | Proposed | F4 |
 | Origin | logs+search |
-| Mechanism | invalidate() до commit, читатель видит старое |
-| Prediction | перенос invalidate после commit уберёт stale_hits |
-| Discriminator | против H2: чинит stale, не порядок в выдаче |
+| Mechanism | invalidate() runs before the commit, so a reader sees the old value |
+| Prediction | moving invalidate after the commit removes stale_hits |
+| Discriminator | against H2: it fixes the stale value, not the order in the output |
 
 #### Records
 - F4 → PROPOSED
 - F5 → REFUTED
 
-### H2 — Второй вызывающий инвалидирует чужой ключ
+### H2 — A second caller invalidates somebody else's key
 | Field | Value |
 |---|---|
 | Rank | 3 |
-| Status | derived (не редактируется) |
+| Status | derived (not edited) |
 | Proposed | F4 |
 | Origin | logs+search |
-| Mechanism | caller B сбрасывает ключ A при своём write |
-| Prediction | изоляция ключей уберёт и stale, и дубли |
-| Discriminator | против H1: чинит оба симптома через изоляцию, не порядок invalidate |
+| Mechanism | caller B resets key A during its own write |
+| Prediction | isolating the keys removes both the stale value and the duplicates |
+| Discriminator | against H1: it fixes both symptoms through isolation, not through the invalidate order |
 
 #### Records
 - F4 → PROPOSED
 - F6 → CONFIRMED
 
-### F5 — Проба H1: stale упал, дубли нет
+### F5 — Probe of H1: the stale value went away, the duplicates did not
 | Field | Value |
 |---|---|
 | Kind | probe |
@@ -122,12 +122,12 @@ Merge: none — Prediction H1 и H2 различаются
 | Iteration | 1 |
 | Outcome | REFUTED |
 
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | Before | After | Threshold | Verdict |
 |---|---|---|---|---|---|---|
-| test_cache_ttl | stale | stale_hits | 7 | 7 | 0 | без изменений |
+| test_cache_ttl | stale | stale_hits | 7 | 7 | 0 | unchanged |
 
 ФАКТ (RED): pytest tests/test_cache_ttl.py tests/test_no_duplicates.py -> 2 failed
-ФАКТ (логи): invalidate уже после commit — механизм H1 отсутствует
+ФАКТ (логи): invalidate already runs after the commit — the H1 mechanism is absent
 Bug: stable
 Attempt 2 consumed
 Secrets scan: clean
@@ -135,7 +135,7 @@ Secrets scan: clean
 Revert: src/cache.py
 Working on: H2
 
-### F6 — Проба H2: изоляция ключей
+### F6 — Probe of H2: key isolation
 | Field | Value |
 |---|---|
 | Kind | probe |
@@ -145,27 +145,27 @@ Working on: H2
 | Iteration | 1 |
 | Outcome | CONFIRMED: stale_hits 7 → 0, duplicates 4 → 0 |
 
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | Before | After | Threshold | Verdict |
 |---|---|---|---|---|---|---|
-| test_cache_ttl | stale | stale_hits | 7 | 0 | 0 | исправлено |
-| test_no_duplicates | дубли | dup_count | 4 | 0 | 0 | исправлено |
+| test_cache_ttl | stale | stale_hits | 7 | 0 | 0 | fixed |
+| test_no_duplicates | duplicates | dup_count | 4 | 0 | 0 | fixed |
 
 ФАКТ (RED): pytest tests/test_cache_ttl.py tests/test_no_duplicates.py -> 2 failed
-ФАКТ (логи): caller B больше не трогает ключ A
+ФАКТ (логи): caller B no longer touches key A
 Bug: stable
 Attempt 3 consumed
 Secrets scan: clean
 ФАКТ (GREEN): pytest -> 1654 passed
-Corner cases: none — два целевых покрывают оба симптома
+Corner cases: none — the two targets cover both symptoms
 
 STATUS: DONE
 
 ## Report
-Итог: DONE — оба симптома закрыты, suite зелёный.
-Корневая причина: caller B сбрасывал чужой ключ — см. F6 / H2.
-Что изменено: src/cache.py — изоляция ключей при invalidate.
-Таблица результатов: в F6.
-Опровергнутые гипотезы: H0 (F3), H1 (F5).
-Остаток: —
-Что нужно от оператора: —
-Уроки: e2e на два ключа поймал бы раньше.
+Summary: DONE — both symptoms closed, the suite is green.
+Root cause: caller B was resetting somebody else's key — see F6 / H2.
+What changed: src/cache.py — key isolation on invalidate.
+Results table: in F6.
+Refuted hypotheses: H0 (F3), H1 (F5).
+Remainder: —
+What is needed from the operator: —
+Lessons: an e2e test with two keys would have caught it earlier.

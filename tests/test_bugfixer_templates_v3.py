@@ -99,7 +99,7 @@ def test_workflow_results_table_has_the_required_columns(gate) -> None:
     text = _WORKFLOW.read_text(encoding="utf-8")
     for column in ("До", "После", "Порог", "Вывод"):
         assert column in text, f"results-table examples never show the {column!r} column"
-    assert "без изменений" in text, (
+    assert "unchanged" in text, (
         "the unchanged example matters more than the fixed one: 120→118 above a met "
         "threshold proves nothing"
     )
@@ -109,7 +109,7 @@ def test_workflow_names_the_resolution_rule() -> None:
     """Two metrics moving in opposite ways is a choice, and the choice must be named."""
     text = _WORKFLOW.read_text(encoding="utf-8")
     assert "Resolution:" in text
-    assert "не автоматизируется" in text or "человек" in text.lower(), (
+    assert "not automated" in text or "a human" in text.lower(), (
         "the limit must be stated: the gate checks presence, a human reads the reasoning"
     )
 

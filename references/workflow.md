@@ -67,9 +67,9 @@ the move to phase 5 without it.
 ### Example 1 — fixed
 
 ```markdown
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | До | После | Порог | Вывод |
 |---|---|---|---|---|---|---|
-| `test_cache_ttl` | кеш не отдаёт устаревшее после перезаписи | `stale_hits` | 7 | 0 | 0 | исправлено |
+| `test_cache_ttl` | the cache does not serve a stale value after an overwrite | `stale_hits` | 7 | 0 | 0 | fixed |
 ```
 
 The number reached the threshold, and the verdict is `CONFIRMED`. A reader can
@@ -78,36 +78,36 @@ check this line without running anything.
 ### Example 2 — unchanged, and that is the honest answer
 
 ```markdown
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | До | После | Порог | Вывод |
 |---|---|---|---|---|---|---|
-| `test_p95_latency` | ответ укладывается в бюджет | `p95_ms` | 120 | 118 | ≤130 | без изменений |
+| `test_p95_latency` | the response fits the budget | `p95_ms` | 120 | 118 | ≤130 | unchanged |
 ```
 
 **This second example matters more than the first.** `120 → 118` looks like
 progress and is not: the threshold was already met before the probe, so the probe
-proved nothing about the hypothesis. Writing "без изменений" here is what stops
+proved nothing about the hypothesis. Writing "unchanged" here is what stops
 the next reader from treating a 2 ms wobble as evidence.
 
 ### Example 3 — improved here, broken there
 
 ```markdown
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | До | После | Порог | Вывод |
 |---|---|---|---|---|---|---|
-| `test_no_duplicates` | дублей нет | `dup_count` | 7 | 2 | 0 | лучше, порог не достигнут |
-| `test_orders_sorted` | порядок сохранён | `pass` | 1 | 0 | 1 | регрессия |
+| `test_no_duplicates` | no duplicates | `dup_count` | 7 | 2 | 0 | better, threshold not met |
+| `test_orders_sorted` | order preserved | `pass` | 1 | 0 | 1 | regression |
 ```
 
 Two measurements moved in opposite directions. That is a choice, not a partial
 success, and the choice has to be named:
 
 ```markdown
-Resolution: latency важнее дублей — задача про p95, дубли вторичны.
-duplicates 7 → 2 (лучше), p95_ms 120 → 150 (хуже, порог ≤130). Принимаю: p95 не уложился,
-правка требует доработки; вердикт PARTIALLY CONFIRMED, случай B.
+Resolution: latency matters more than duplicates — the task is about p95, duplicates are secondary.
+duplicates 7 → 2 (better), p95_ms 120 → 150 (worse, threshold ≤130). Accepting: p95 did not make it,
+the fix needs more work; verdict PARTIALLY CONFIRMED, case B.
 ```
 
 The gate checks that `Resolution:` exists. Whether the criterion is *good* is read
-by a human in the report: **не автоматизируется** — это названо, а не спрятано.
+by a human in the report: **not automated** — that is stated, not hidden.
 
 ## Recording a probe
 
@@ -129,12 +129,12 @@ starting point and will not teach a format the gate cannot see.
 ```markdown
 Working on: H2
 
-### H2 — Второй вызывающий сбрасывает чужой ключ
+### H2 — A second caller invalidates somebody else's key
 
 | Field | Value |
 |---|---|
 | Rank | 3 |
-| Status | derived (не редактируется) |
+| Status | derived (not edited) |
 | Proposed | F4 |
 | Origin | logs+search |
 | Mechanism | caller B calls invalidate() with its own key, and the shared cache resets key A |
@@ -145,7 +145,7 @@ Working on: H2
 - F4 → PROPOSED
 - F6 → CONFIRMED
 
-### F6 — Проба H2: изоляция ключей
+### F6 — Probe of H2: key isolation
 
 | Field | Value |
 |---|---|
@@ -156,18 +156,18 @@ Working on: H2
 | Iteration | 1 |
 | Outcome | CONFIRMED |
 
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | До | После | Порог | Вывод |
 |---|---|---|---|---|---|---|
-| `test_cache_ttl` | stale после перезаписи | `stale_hits` | 7 | 0 | 0 | исправлено |
+| `test_cache_ttl` | stale after an overwrite | `stale_hits` | 7 | 0 | 0 | fixed |
 
 FAILING TEST: pytest tests/test_cache_ttl.py -> failed
 ФАКТ (RED): pytest tests/test_cache_ttl.py -> 1 failed
-ФАКТ (логи): caller B больше не трогает ключ A
+ФАКТ (логи): caller B no longer touches key A
 Bug: stable
 Attempt 3 consumed
 Secrets scan: clean
 ФАКТ (GREEN): pytest -> 1654 passed
-Corner cases: none — два целевых покрывают оба симптома
+Corner cases: none — the two targets cover both symptoms
 ```
 
 ## Anti-patterns seen in practice

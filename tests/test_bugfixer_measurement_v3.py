@@ -34,6 +34,11 @@ _PROBES = _SKILL / "probes"
 _STATE = helpers.HOOKS / "bugfixer_gate_state.py"
 _SKILL_MD = _SKILL / "SKILL.md"
 
+#: The two bold leads of §0's rules, in the spelling `SKILL.md` uses. Named here rather than
+#: inlined so the next rewording of the rule is one edit, not four.
+_TEST_RULE = "**The rule for tests.**"
+_PROBE_RULE = "**The rule for probes.**"
+
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
@@ -328,24 +333,24 @@ def _probe_rule() -> str:
         The paragraph from its bold lead to the next blank line.
     """
     text = _SKILL_MD.read_text(encoding="utf-8")
-    start = text.find("**Правило для проб.**")
+    start = text.find(_PROBE_RULE)
     assert start != -1, "SKILL.md has no probe rule; a rule nobody wrote down is not a rule"
-    tail = text[start + len("**Правило для проб.**") :]
+    tail = text[start + len(_PROBE_RULE) :]
     return tail.split("\n\n", 1)[0]
 
 
 def test_the_skill_states_the_probe_rule_next_to_the_test_rule() -> None:
     """DoD-5: worded like the test rule, and in the same place — §0, where the rule binds."""
     text = _SKILL_MD.read_text(encoding="utf-8")
-    assert "**Правило для тестов.**" in text
-    assert text.index("**Правило для тестов.**") < text.index("**Правило для проб.**")
+    assert _TEST_RULE in text
+    assert text.index(_TEST_RULE) < text.index(_PROBE_RULE)
 
 
 def test_the_probe_rule_names_both_controls_and_the_range() -> None:
     """A rule that names only "a control" leaves the reader to invent one."""
     rule = _probe_rule()
-    assert "положительн" in rule and "отрицательн" in rule, rule
-    assert "диапазон" in rule, rule
+    assert "positive" in rule and "negative" in rule, rule
+    assert "range" in rule, rule
     assert "0" in rule and "7" in rule, "the rule must carry the example that failed: 0 where 7 is"
     assert "make_stand" in rule, "the rule must name the stand helper, not leave it to memory"
     assert "Discriminator" not in rule, (

@@ -31,7 +31,7 @@ phase 5, so a routing note cannot accidentally pass for a proof.
 ### A probe block, in full
 
 ```markdown
-### F<n> — Проба H<k>: <заголовок>
+### F<n> — Probe of H<k>: <title>
 
 | Field | Value |
 |---|---|
@@ -42,9 +42,9 @@ phase 5, so a routing note cannot accidentally pass for a proof.
 | Iteration | <pass number> |
 | Outcome | CONFIRMED |
 
-| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |
+| Test | What it checks | Metric | До | После | Порог | Вывод |
 |---|---|---|---|---|---|---|
-| `test_a` | <behaviour> | `stale_hits` | 7 | 0 | 0 | исправлено |
+| `test_a` | <behaviour> | `stale_hits` | 7 | 0 | 0 | fixed |
 
 FAILING TEST: pytest tests/test_a.py -> failed
 FAILING TEST: pytest tests/test_b.py -> failed
@@ -97,7 +97,7 @@ The gate reads these; a missing one names itself in the refusal.
 ## Minimal example
 
 ```markdown
-### F5 — Проба H1: механизм не тот
+### F5 — Probe of H1: the mechanism is not the one
 
 | Field | Value |
 |---|---|
@@ -108,8 +108,8 @@ The gate reads these; a missing one names itself in the refusal.
 | Iteration | 1 |
 | Outcome | REFUTED |
 
-ФАКТ (логи): invalidate вызывается на всех четырёх ветках — механизм H1 отсутствует
+ФАКТ (логи): invalidate is called on all four branches — the H1 mechanism is absent
 Bug: stable
 Revert: src/cache.py
-NEW INFORMATION: инвалидация работает, дубли приходят из второго вызывающего
+NEW INFORMATION: invalidation works; the duplicates come from the second caller
 ```

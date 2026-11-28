@@ -32,24 +32,24 @@ _INSTALL_PY = _SKILL_DIR / "install.py"
 _INSTALL_SH = _SKILL_DIR / "install.sh"
 
 _REQUIRED_SECTIONS = (
-    "Железное правило",
-    "Конечный автомат",
-    "Формат записей — обязательный",
-    "Алгоритм по фазам",
+    "The iron rule",
+    "The state machine",
+    "Record format — mandatory",
+    "The algorithm, phase by phase",
     "Phase 1",
     "Phase 2",
     "Phase 3",
     "Phase 4",
     "Phase 5",
-    "Формат гипотезы `### H<n>`",
-    "Активная гипотеза",
-    "Метрики",
-    "Секреты в логах",
-    "Структура файла задачи",
-    "Частичный фикс",
-    "Неверный baseline",
-    "Отчёт оператору",
-    "Запреты",
+    "Hypothesis format `### H<n>`",
+    "The active hypothesis",
+    "Metrics",
+    "Secrets in logs",
+    "Task file structure",
+    "Partial fix",
+    "A wrong baseline",
+    "The operator report",
+    "Prohibitions",
 )
 
 #: Every edge name from the spec. A skill that names seven of eight teaches an
@@ -222,9 +222,9 @@ def test_both_4_to_3_edges_are_distinguished() -> None:
     """The defect the split exists for: one edge for two meanings created a dead end."""
     text = _skill_text()
     assert "QUEUE_EXHAUSTED" in text and "DEEPEN_SAME" in text
-    section = text[text.index("## Конечный автомат"):text.index("## Счётчики и лимиты")]
-    assert "не дубликат" in section, "the two 4→3 edges must be explained, not just listed"
-    assert "тупиков нет" in section.lower(), "the verdict × queue matrix must be shown"
+    section = text[text.index("## The state machine"):text.index("## Counters and limits")]
+    assert "not a duplicate" in section, "the two 4→3 edges must be explained, not just listed"
+    assert "no dead ends" in section.lower(), "the verdict × queue matrix must be shown"
 
 
 def test_counters_are_a_and_rechecks() -> None:
@@ -237,7 +237,7 @@ def test_counters_are_a_and_rechecks() -> None:
     assert re.search(r"\|\s*`R<h>`[^|]*\|[^|]*\|\s*\*\*5\*\*\s*\|", text), (
         "R<h> is not capped at 5 in the counter table"
     )
-    assert "не увеличивает `A`" in text, "Recheck must be stated as free of A"
+    assert "does not increase `A`" in text, "Recheck must be stated as free of A"
     assert "by operator" in text, "the operator-only reset must be documented"
     assert "LIMIT_REACHED" in text
 
@@ -246,7 +246,7 @@ def test_every_record_marker_has_a_format_row() -> None:
     """The agent writes what it reads here; a missing marker is a transition that never opens."""
     text = _skill_text()
     section = text[
-        text.index("## Формат записей — обязательный"):text.index("## Алгоритм по фазам")
+        text.index("## Record format — mandatory"):text.index("## The algorithm, phase by phase")
     ]
     required = (
         "FAILING TEST:",
@@ -286,36 +286,36 @@ def test_table_form_is_named_as_wrong() -> None:
     """Invariant 17b from the agent's side: the table form is invisible to the gate."""
     text = _skill_text()
     section = text[
-        text.index("## Формат записей — обязательный"):text.index("## Алгоритм по фазам")
+        text.index("## Record format — mandatory"):text.index("## The algorithm, phase by phase")
     ]
-    assert "Табличная форма — ошибка" in section
+    assert "The table form is an error" in section
     assert "| Attempt | 3 consumed |" in section, "the rejected example must be shown literally"
 
 
 def test_working_on_is_one_pointer() -> None:
     """Finding D-8: a marker per switch reads as a log, and two lines are refused."""
     text = _skill_text()
-    section = text[text.index("## Активная гипотеза"):text.index("## Метрики")]
-    assert "Одна на файл" in section
-    assert "переписывай" in section.lower()
-    assert re.search(r"[Дд]ве строки", section), "the two-marker refusal must be stated"
+    section = text[text.index("## The active hypothesis"):text.index("## Metrics")]
+    assert "One per file" in section
+    assert "rewrite it in place" in section.lower()
+    assert re.search(r"[Tt]wo lines", section), "the two-marker refusal must be stated"
 
 
 def test_success_criterion_is_four_parts() -> None:
     """Phase 5 success lists the RED test, e2e, no regression, and clean logging."""
     text = _skill_text()
-    success = text[text.index("## Критерий `DONE`"):text.index("## Отчёт оператору")]
-    assert "RED-набор" in success
+    success = text[text.index("## The `DONE` criterion"):text.index("## The operator report")]
+    assert "RED set" in success
     assert "e2e" in success
     assert "baseline" in success
-    assert "логи" in success
+    assert "logs" in success
 
 
 def test_ledger_forbids_a_second_file() -> None:
     """The skill must put findings in the task file and forbid DEBUG.md."""
     text = _skill_text()
     assert "DEBUG.md" in text
-    assert "не создаётся" in text or "Не создавать" in text
+    assert "is not created" in text or "Do not create" in text
     assert "F<n>" in text
 
 
@@ -328,7 +328,7 @@ def test_no_forbidden_research_or_privilege_instructions() -> None:
     network fetch is ever suggested.
     """
     text = _skill_text()
-    assert "контракт" in text.lower(), (
+    assert "contract" in text.lower(), (
         "SKILL.md must point at the project contract for search tooling"
     )
     for forbidden in ("curl https://", "wget https://"):
@@ -336,7 +336,7 @@ def test_no_forbidden_research_or_privilege_instructions() -> None:
     # The only mentions of sudo-like tools must be prohibitions.
     for privileged in ("sudo", "pkexec"):
         for match in re.finditer(rf".{{0,80}}{privileged}.{{0,80}}", text):
-            assert "Не запускать" in match.group(0) or "печатай" in match.group(0).lower(), (
+            assert "Do not run" in match.group(0) or "print the command" in match.group(0).lower(), (
                 f"privileged tool {privileged} appears outside a prohibition: {match.group(0)!r}"
             )
 
@@ -352,15 +352,15 @@ def test_the_skill_forbids_inline_scripts_and_says_what_to_do_instead() -> None:
     write the script to a file and run it by name — and not to `logs/`, which is for output.
     """
     text = _skill_text()
-    section = text.split("## Запреты", 1)[-1]
-    assert "инлайном" in section or "инлайн-скрипт" in text, (
+    section = text.split("## Prohibitions", 1)[-1]
+    assert "inline" in section, (
         "the prohibitions list must forbid inline scripts"
     )
     assert "python3 -c" in text, "the forbidden shape must be spelled out, not implied"
     assert "probes/" in text, (
         "the skill must name where a one-off probe goes"
     )
-    assert "В `logs/` скриптов не создавать" in text, (
+    assert "Do not create scripts in `logs/`" in text, (
         "logs/ is for output; the prohibition must say so where a reader looks for it"
     )
     assert "pytest -q" in text, (
@@ -444,21 +444,21 @@ def test_the_skill_does_not_promise_what_the_gate_refuses() -> None:
     describes either of those stale states is a skill that lies about the gate.
     """
     text = _skill_text()
-    section = text.split("**Инлайн-скрипты запрещены", 1)[1].split("**Зонд живёт", 1)[0]
-    assert "инициализации" in section, (
+    section = text.split("**Inline scripts are forbidden", 1)[1].split("**A probe lives until", 1)[0]
+    assert "initialisation" in section, (
         "the linter steps must be placed at initialisation, not at a probe"
     )
-    assert "только фаза 4" not in section, (
+    assert "only phase 4" not in section, (
         "configuration is not a phase-4 task: it belongs to initialisation"
     )
-    assert "заблокированы" not in section, (
+    assert "blocked" not in section, (
         "the install steps are executable now; the skill must not describe a blocked state"
     )
     assert "contract verified by: not yet" in section.lower(), (
         "the skill must say where the steps are permitted — the contract's own state"
     )
     # No maintainer content: the agent acts on rules and commands, it does not read a post-mortem.
-    for marker in ("TASK-0", "Измерено", "измерено на"):
+    for marker in ("TASK-0", "Measured", "measured on"):
         assert marker not in section, (
             f"maintainer content in the operator-facing section: {marker!r}"
         )
@@ -471,7 +471,7 @@ def test_a_probe_is_deleted_once_its_finding_has_a_test() -> None:
     one plugin's log directory, none of them in git and none deleted afterwards.
     """
     text = _skill_text()
-    assert "Зонд живёт, пока находка не покрыта тестом" in text, (
+    assert "A probe lives until its finding has a test" in text, (
         "the skill must state that a probe expires when a test holds the claim"
     )
 
@@ -657,32 +657,34 @@ def test_the_reversal_is_recorded_where_a_future_reader_will_find_it() -> None:
     gate's implementation.
     """
     text = _skill_text()
-    assert "## Никогда не пропускать молча" in text
-    rule = text[text.index("## Никогда не пропускать молча"):text.index("## Вызов скилла")]
-    assert "упасть" in rule or "deny" in rule
-    assert "неотличим" in rule, "the rule must explain why silence is the problem"
+    assert "## Never skip in silence" in text
+    rule = text[text.index("## Never skip in silence"):text.index("## Invoking the skill")]
+    assert "fail" in rule or "deny" in rule
+    assert "indistinguishable" in rule, "the rule must explain why silence is the problem"
     # No silent exception: the rule used to name "deliberate inertness outside a run", which
     # meant a missing contract allowed everything. The replacement must say what to do instead,
     # or the rule reads as unenforceable and gets ignored.
-    assert "инертность" not in rule, "the skill still promises a silent exception"
-    assert "нет контракта" in rule, "the skill does not say what happens without a contract"
+    assert "inertness" not in rule, "the skill still promises a silent exception"
+    assert "without a contract" in rule, "the skill does not say what happens without a contract"
     assert "bugfixer init" in rule, "the skill does not say how to create the contract"
     # And the testing half: a test that cannot fail proves nothing.
-    assert "предыдущей" in rule
+    assert "previous" in rule
 
 
 def test_skill_has_no_silent_fallbacks_in_its_own_instructions() -> None:
     """The skill must not tell the agent to guess when a value is missing."""
     text = _skill_text()
     body = text[text.index("## Phase 0"):]
-    for hedge in ("если не найдёшь — используй", "по умолчанию возьми", "если не указано, бери"):
+    for hedge in ("if you cannot find it — use", "take by default", "if not stated, take"):
         assert hedge not in body, f"SKILL.md suggests guessing: {hedge!r}"
 
 
 def test_invocation_table_covers_every_harness() -> None:
     """An operator reading only SKILL.md must learn how to invoke it where they are."""
     text = _skill_text()
-    section = text[text.index("## Вызов скилла в разных средах"):text.index("## Конечный автомат")]
+    section = text[
+        text.index("## Invoking the skill in each environment"):text.index("## The state machine")
+    ]
     missing = [harness for harness in _HARNESSES if harness not in section]
     assert not missing, f"invocation table omits harness(es): {missing}"
 
@@ -695,7 +697,9 @@ def test_invocation_syntax_matches_the_matrix() -> None:
     the mistake this table exists to prevent.
     """
     section = _skill_text()[
-        _skill_text().index("## Вызов скилла в разных средах"):_skill_text().index("## Конечный автомат")
+        _skill_text().index("## Invoking the skill in each environment") : _skill_text().index(
+            "## The state machine"
+        )
     ]
     rows = {
         line.split("|")[1].strip(): line
@@ -719,12 +723,12 @@ def test_search_fallback_is_a_normal_mode_not_a_failure() -> None:
     """A harness with no search tool must skip step 3.3/3.4 without calling it degradation."""
     text = _skill_text()
     step = text[text.index("## Phase 3 — RESEARCH"):text.index("## Phase 4 — PROBE")]
-    assert "пропустить" in step.lower() or "пропускается" in step.lower()
-    assert "нормальный режим" in step
+    assert "skip" in step.lower()
+    assert "normal mode" in step
     # "Degradation" may only appear as a negation: framing a skipped step as a
     # failure pushes the agent to fake a search to look diligent.
-    for match in re.finditer(r".{0,40}деградац.{0,20}", step):
-        assert "не деградац" in match.group(0).lower(), (
+    for match in re.finditer(r".{0,40}[Dd]egrad.{0,20}", step):
+        assert "not degradation" in match.group(0).lower(), (
             f"phase 3 frames a skipped search as degradation: {match.group(0)!r}"
         )
 
@@ -736,7 +740,7 @@ def test_no_harness_specific_tool_name_is_used_as_an_instruction() -> None:
     is a step that silently does not apply on four harnesses out of five.
     """
     text = _skill_text()
-    body = text[text.index("## Конечный автомат"):]
+    body = text[text.index("## The state machine"):]
     for tool in ("`Bash`", "`Shell`", "`apply_patch`", "`WebSearch`", "`WebFetch`"):
         assert tool not in body, (
             f"phase instructions name the harness tool {tool}; put it in the mapping table"
@@ -762,7 +766,7 @@ def test_fsm_surface_is_the_eight_edge_automaton() -> None:
         assert phase in text, f"phase section missing: {phase}"
     for outcome in ("`DONE`", "`PARTIAL`", "`LIMIT_REACHED`", "`BLOCKED`"):
         assert outcome in text, f"outcome removed: {outcome}"
-    assert "нет" in text[text.index("Из фазы 5 рёбер"):][:40].lower()
+    assert "no" in text[text.index("There are no edges out of phase 5"):][:40].lower()
 
 
 # --- installer ---------------------------------------------------------------

@@ -648,14 +648,11 @@ def _resolve_plan(args: argparse.Namespace) -> Plan:
     if args.agent == "command" and "{prompt}" not in args.agent_cmd:
         _fail("--agent-cmd must contain {prompt}; without it the agent would run on no task")
 
-    # Validated here so a dry run catches every missing prerequisite too: a dry run
-    # that passes on a configuration the real run would refuse is a lie.
-    if args.agent == "cursor" and not os.environ.get("CURSOR_API_KEY"):
-        _fail(
-            "the cursor adapter needs CURSOR_API_KEY. Export it first:\n"
-            "  export CURSOR_API_KEY=...   # create one in the Cursor dashboard\n"
-            "A key is never accepted on the command line: it would land in shell history."
-        )
+    # Authentication is not checked here, deliberately. The CLI accepts `--api-key`/`CURSOR_API_KEY`
+    # and a completed `cursor-agent login`, and its own refusal is the readable answer for anything
+    # else — the runner used to demand one of the two and refused users of the other before trying
+    # (measured 2026-11-29, `probes/st26_cursor_auth.py`). Checking the binary is present is the only
+    # prerequisite this file can state without guessing how the operator authenticated.
 
     # The agent and the test command must run where the code is, not where the skill
     # lives. Default: the ledger's project, i.e. the ledger's parent directory.

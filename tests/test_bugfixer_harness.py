@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -34,13 +36,23 @@ def _script(path: Path, body: str) -> Path:
     return path
 
 
-def _run(*args: str) -> subprocess.CompletedProcess[str]:
-    """Invoke the runner."""
+def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """Invoke the runner.
+
+    Args:
+        *args: Runner arguments.
+        env: Environment for the child; ``None`` inherits this process's, which is what a
+            ``monkeypatch.setenv`` in a test changes.
+
+    Returns:
+        The completed process.
+    """
     return subprocess.run(
         [sys.executable, str(_RUNNER), *args],
         text=True,
         capture_output=True,
         check=False,
+        env=env,
     )
 
 
@@ -714,18 +726,77 @@ def test_missing_ledger_fails_closed(tmp_path: Path) -> None:
     assert "no such ledger" in result.stderr
 
 
-def test_cursor_adapter_requires_a_key(ledger: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A key on the command line would land in shell history, so it comes from env only."""
+# --- the cursor adapter, exercised for real -------------------------------
+
+#: Where a `cursor-agent` install may live without being on the runner's `PATH`. Same list and same
+#: reason as `hooks/verify_harnesses.py`: an off-PATH install is a real condition, not a reason to
+#: skip the only test that runs the binary.
+_OFF_PATH_DIRS: Final[tuple[Path, ...]] = (
+    Path.home() / ".local" / "bin",
+    Path.home() / ".cursor" / "bin",
+    Path("/usr/local/bin"),
+    Path("/opt/homebrew/bin"),
+)
+
+
+def _cursor_agent_binary() -> Path | None:
+    """Locate `cursor-agent` on `PATH` or in the known install directories.
+
+    Returns:
+        The executable, or ``None`` when it is not installed on this machine.
+    """
+    found = shutil.which("cursor-agent")
+    if found:
+        return Path(found)
+    return next(
+        (path / "cursor-agent" for path in _OFF_PATH_DIRS if (path / "cursor-agent").is_file()), None
+    )
+
+
+def test_the_cursor_pass_is_launched_and_its_failure_is_readable(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adapter runs the binary and reports what it said, whatever authentication state it is in.
+
+    Authentication is **not** the runner's question: the CLI accepts a key or a completed
+    `cursor-agent login`, and demanding the first refused users of the second (measured 2026-11-29,
+    `probes/st26_cursor_auth.py`). What the runner does owe is a launch that cannot hang and a log that
+    shows what happened.
+
+    Measured facts this asserts, from that probe: without a key the CLI exits **1** and prints terminal
+    art rather than a sentence, and it does so in well under a second with stdin closed — so the pass
+    fails fast instead of blocking the loop on a hidden prompt. The test therefore does not need a
+    credential, and it must not be skipped on a machine without one.
+    """
     monkeypatch.delenv("CURSOR_API_KEY", raising=False)
+    binary = _cursor_agent_binary()
+    if binary is None:
+        pytest.skip("cursor-agent is not installed; the binary's behaviour cannot be exercised here")
+        # The runner looks the binary up on PATH, so an off-PATH install needs PATH widened for the run
+    # only. `verify_harnesses.py` has the same list of install directories and the same reason: an
+    # installation that is invisible to the runner is a real defect, but it is not this test's subject.
+    child_env = dict(os.environ)
+    child_env["PATH"] = f"{binary.parent}{os.pathsep}{child_env.get('PATH', '')}"
+    child_env.pop("CURSOR_API_KEY", None)
     result = _run(
         "--ledger", str(ledger),
-        "--test-cmd", "make test",
+        "--test-cmd", "exit 1",
         "--agent", "cursor",
-        "--dry-run",
+        "--max-passes", "1",
+        "--run-dir", str(ledger.parent / "run"),
+        env=child_env,
     )
-    # The binary may be absent on CI; either refusal is correct, naming the cause.
-    assert result.returncode == 2
-    assert "CURSOR_API_KEY" in result.stderr or "cursor-agent" in result.stderr
+    if not (ledger.parent / "run" / "pass-01" / "agent.log").is_file():
+        pytest.fail(f"the pass never ran: {result.stdout}\n{result.stderr}")
+    agent_log = (ledger.parent / "run" / "pass-01" / "agent.log").read_text(
+        encoding="utf-8", errors="replace"
+    )
+    body = ledger.read_text(encoding="utf-8")
+    # The pass ran and its output was captured; the run ended for a stated reason, not a hang.
+    assert agent_log != "", "the agent's output must be recorded even when it fails"
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "STATUS: BLOCKED" in body
+    assert "no edge out of phase 1" in result.stdout or "attempt cap" in result.stdout
 
 
 def test_agent_cmd_without_placeholder_is_refused(ledger: Path) -> None:

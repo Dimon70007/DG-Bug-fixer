@@ -1,4 +1,4 @@
-# bug-fixer
+# dg-bug-fixer
 
 A five-phase debugging skill for coding agents. It stops the agent from writing a fix before
 the cause is known, and it makes every fix a probe of a **named** hypothesis.
@@ -608,9 +608,10 @@ plus one `F<n>` block per pass appended to the ledger. That block carries `Kind 
 claims **no** verdict: a verdict belongs to the agent that saw the logs, or the pipeline would
 prove its own hypothesis.
 
-**Prerequisites.** `CURSOR_API_KEY` for `AGENT=cursor`, exported in the environment — never on the
-command line, where it would land in shell history. `AGENT=command AGENT_CMD='./my-agent {prompt}'`
-plugs in any other harness.
+**Prerequisites.** `cursor-agent` on `PATH`. Authentication is the CLI's own business: run
+`cursor-agent login` once, or export `CURSOR_API_KEY` — the runner does not require either, and it no
+longer refuses a machine that chose the first (measured 2026-11-29, `probes/st26_cursor_auth.py`).
+`AGENT=command AGENT_CMD='./my-agent {prompt}'` plugs in any other harness.
 
 **What it will not do.** No `sudo` (it refuses, and refuses to run as root), no parallel agents,
 no PRs. It also does not replace the gate: install `hooks/` as well, or the agent can still edit

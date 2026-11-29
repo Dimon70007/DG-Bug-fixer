@@ -157,10 +157,10 @@ writes, and the one thing it must not do: edit production code outside phase 4. 
 file is the source; the prompt is its short form, not a second specification.
 
 **The headless path.** `runner/bugfixer_run.py` does the same loop without a subagent tool: it spawns a
-CLI agent per pass. It needs that CLI's own credentials — `CURSOR_API_KEY` **or** a completed
-`cursor-agent login`, not both — and it exists for CI and overnight runs where no session is open. It is
-an alternative, not a prerequisite: nothing in the phases requires it, and the native path needs no
-credential at all.
+CLI agent per pass. Authentication is the CLI's own question — `cursor-agent login` once, or
+`CURSOR_API_KEY` in the environment; the runner requires neither and checks only that the binary is
+present. It exists for CI and overnight runs where no session is open, and it is an alternative, not a
+prerequisite: nothing in the phases requires it, and the native path needs no credential at all.
 
 **Which one to use.** If the environment has a subagent tool, use it: it is the same loop with no
 process to install, no key to export, and refusals visible in the session that must act on them.

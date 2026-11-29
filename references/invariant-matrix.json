@@ -980,7 +980,6 @@
         "harness::test_every_pass_is_recorded",
         "harness::test_dry_run_executes_nothing",
         "harness::test_resume_skips_recorded_passes",
-        "harness::test_cursor_adapter_requires_a_key",
         "harness::test_agent_cmd_without_placeholder_is_refused",
         "harness::test_phase_prompt_matches_the_observed_phase",
         "harness::test_probe_prompt_names_the_markers_phase_four_must_write",
@@ -992,7 +991,8 @@
         "harness::test_the_mechanical_pass_cap_is_derived_from_the_attempt_cap",
         "harness::test_a_same_phase_edge_is_proved_even_though_the_phase_does_not_move",
         "harness::test_the_real_binary_walks_five_phases_through_subprocess",
-        "harness::test_the_real_binary_does_not_end_on_a_green_phase_one"
+        "harness::test_the_real_binary_does_not_end_on_a_green_phase_one",
+        "harness::test_the_cursor_pass_is_launched_and_its_failure_is_readable"
       ]
     },
     "§0 (fail closed: unclear is not 'no')": {

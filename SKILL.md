@@ -380,6 +380,23 @@ the way to verify. Do not ask more than seven: items start getting skipped.
 | Constraints | What must not be touched: public API, DB schema, log format? |
 | Already tried? | Were there attempts, and why did they not work? |
 
+**How to ask.** The topic list says *what* to ask; a question also has to be answerable. Three parts are
+required, and a question missing any of them is one the operator has to reconstruct before answering:
+
+1. **The problem, in full** — the symptom, what was measured, and why the answer cannot be derived from
+   the code. A question without this is a menu with no dish on it.
+2. **Every option with its pros and cons** — what each one buys and what it costs, what it loses. Naming
+   options without saying what choosing them gives up is asking the operator to do the analysis.
+3. **What happens if none of them fits** — so "none of these" is an answer available without inventing a
+   fourth option.
+
+Measured 2026-11-29: a choice between two options was put with no statement of what either implied, and
+the operator had to work out the trade-off himself before he could answer. The cost is not courtesy — the
+answer arrives without the information that makes it correct, and the run then proceeds on it.
+
+The `Q:`/`A:` record keeps its one-line shape: **the record is the answer; the explanation is what makes
+the answer worth giving.**
+
 **Answers do not rewrite `## Task`.** The original description is the reference point; clarifications
 live in `## Clarifications`. If you edit `## Task`, the gate will warn: fixing a different bug is
 not the same as clarifying the wording.
@@ -629,6 +646,19 @@ shows the run reached phase 5, so a claim that skips the automaton fails rather 
 
 ## Hypothesis format `### H<n>`
 
+**What a hypothesis is for: finding where the error is born, and fixing the code that produces it.**
+A hypothesis exists to localise a defect, not to fill a record. Nothing else in this skill says so, and
+that absence has a cost measured on a real run: a hypothesis was confirmed, the run reached `DONE`, and
+no single sentence named the place in the code where the cause lived. Every guard was satisfied, because
+no guard asks *where*.
+
+So a hypothesis is settled only when two things are known: **the file, function and line range where the
+cause lives**, and **why that code produces this symptom**. `Mechanism` carries the second; the first is
+written in the same field — a mechanism with no place is a guess about the symptom, and a fix without one
+is a change that happened to make a test green. This is a requirement on your record, not a guard: the
+gate cannot tell a true location from a plausible one, and a field that can be filled with a lie is worse
+than a sentence that asks for the truth.
+
 ```markdown
 ### H<n> — <a one-line claim: what exactly is wrong>
 
@@ -638,7 +668,7 @@ shows the run reached phase 5, so a claim that skips the automaton fails rather 
 | Status | derived (not edited) |
 | Proposed | F<m> — the record where the hypothesis appeared |
 | Origin | description / logs+search |
-| Mechanism | <how the cause produces the symptom> |
+| Mechanism | <where the cause lives — file, function, line range — and how it produces the symptom> |
 | Prediction | <what we will see if the cause is right> |
 | Discriminator | <how it differs from the neighbouring one> |
 

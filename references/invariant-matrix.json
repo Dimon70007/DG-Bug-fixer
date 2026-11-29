@@ -213,7 +213,11 @@
         "skill::test_every_phase_ends_with_the_command_that_leaves_it",
         "skill::test_the_skill_says_who_performs_the_transition",
         "skill::test_phase_five_publishes_before_it_closes",
-        "skill::test_the_skill_does_not_send_a_finished_run_to_a_new_ledger_for_a_changelog"
+        "skill::test_the_skill_does_not_send_a_finished_run_to_a_new_ledger_for_a_changelog",
+        "skill_purpose_v3::test_the_skill_says_what_a_hypothesis_is_for",
+        "skill_purpose_v3::test_the_skill_says_the_location_belongs_in_mechanism",
+        "skill_purpose_v3::test_the_skill_states_the_three_parts_of_a_question",
+        "skill_purpose_v3::test_the_topic_table_survives_as_examples"
       ]
     },
     "17": {

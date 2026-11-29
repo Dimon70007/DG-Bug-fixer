@@ -88,7 +88,11 @@
         "ledger_creation_v3::test_an_existing_ledger_is_never_replaced",
         "ledger_creation_v3::test_a_ledger_without_subtasks_is_legal",
         "ledger_creation_v3::test_an_empty_description_is_refused",
-        "ledger_creation_v3::test_the_created_ledger_is_readable_by_the_gate"
+        "ledger_creation_v3::test_the_created_ledger_is_readable_by_the_gate",
+        "decomposition_v3::test_a_nested_subtask_file_is_not_read",
+        "decomposition_v3::test_flat_decomposition_with_a_parent_label_is_read",
+        "decomposition_v3::test_the_parent_of_a_decomposed_subtask_is_read_from_its_row",
+        "decomposition_v3::test_children_of_a_subtask_are_listed_in_table_order"
       ]
     },
     "3": {
@@ -874,7 +878,10 @@
         "fsm_split_v3::test_advance_on_a_split_ledger_moves_the_phase",
         "end_to_end_split_v3::test_a_split_ledger_walks_every_edge_to_done",
         "end_to_end_split_v3::test_the_same_run_is_refused_when_host_is_missing_from_the_sub_file",
-        "end_to_end_split_v3::test_doctor_passes_on_a_project_whose_ledger_is_split"
+        "end_to_end_split_v3::test_doctor_passes_on_a_project_whose_ledger_is_split",
+        "decomposition_v3::test_five_entries_into_one_subtask_are_counted",
+        "decomposition_v3::test_the_state_cli_suggests_decomposition_after_five_visits",
+        "decomposition_v3::test_the_suggestion_is_not_a_refusal"
       ]
     },
     "51": {

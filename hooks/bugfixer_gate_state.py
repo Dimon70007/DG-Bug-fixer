@@ -147,10 +147,14 @@ ledger_readers: Final[ModuleType] = _load_gate()
 #: The journal owns the record format, so the CLI and the gate cannot disagree about it.
 _journal = ledger_readers.journal
 
+#: The subtask-table helpers. Imported through the gate's own module rather than directly, for the same
+#: reason every other reader is: the gate is loaded by path, and a second copy of a module is a second
+#: answer to the same question.
+texts_module = ledger_readers.texts_module
+
 
 def __getattr__(name: str):
     """Re-export the shared ledger readers, including the split-ledger types.
-
     The state CLI uses ``ledger_readers.<name>`` rather than importing the names directly: the gate
     module is loaded by path, so a direct ``from`` would bind a second copy of the dataclasses and
     ``isinstance`` would then disagree with the gate about the same object.
@@ -1000,11 +1004,20 @@ def advance(
 
     # Invariant 32: one record per event, appended. The reason goes into ``why`` so a
     # reader of the journal sees the same justification the agent wrote.
+    #
+    # The subtask is recorded too, and not for the log's sake: the decomposition prompt asks whether this
+    # run has gone into the same subtask five times, and that count has no other source. A transition that
+    # does not say which subtask it was made for cannot answer it.
     _journal.append_event(
         ledger,
         event="advance",
         why=evidence.strip(),
-        **{"from": current, "to": target, "edge": chosen.name},
+        **{
+            "from": current,
+            "to": target,
+            "edge": chosen.name,
+            "subtask": ledger_text.active or None,
+        },
     )
     updated = load(ledger)
     return updated, None
@@ -1029,8 +1042,17 @@ def _require_ledger(raw: str) -> Path:
     return ledger
 
 
+#: How many times a run may enter the same subtask at phase 3 before decomposition is suggested.
+#:
+#: The operator's threshold, 2026-11-30 02:04: *"решение когда нужно делать декомпозицию - можно после 5
+#: попыток работы над подзадачей (5 раз перешли в подзадачу на фазе 3) предлагать ии агенту перед
+#: продолжением выполнить декомпозицию этой подзадачи"*. A suggestion, not a refusal: the run may know
+#: better, and a gate that refused here would be a gate deciding how much work a subtask is worth.
+DECOMPOSE_AFTER: Final[int] = 5
+
+
 def _print_subtasks(ledger: Path) -> int:
-    """Print the sub-task status table as the gate reads it (§5.3a).
+    """Print the sub-task status table as the gate reads it (§5.3a), with its decomposition parent.
 
     The table is the only machine-readable place a sub-task's state lives, so an operator
     asking "what is still open" should get the same answer the gate uses — not a fresh reading of
@@ -1047,10 +1069,19 @@ def _print_subtasks(ledger: Path) -> int:
     if not rows:
         print("bugfixer-state: no sub-task table in this ledger", file=sys.stderr)
         return 2
+    events = _journal.read_events(ledger)
     for row in rows:
         state = "closed" if row.closed else "OPEN"
         detail = f" — {row.text}" if row.text else ""
-        print(f"{row.id:8} {row.marker:3} {state:6} {row.title}{detail}")
+        visits = _journal.entries_into(events, row.id)
+        parent = texts_module.parent_of(f"{row.title} {row.text}")
+        marks = []
+        if parent:
+            marks.append(f"for {parent}")
+        if visits >= DECOMPOSE_AFTER:
+            marks.append(f"{visits} visits — consider decomposing")
+        suffix = f"  [{'; '.join(marks)}]" if marks else ""
+        print(f"{row.id:8} {row.marker:3} {state:6} {row.title}{detail}{suffix}")
     problems = ledger_readers.subtask_status_problems(text)
     for problem in problems:
         print(f"bugfixer-state: {problem}", file=sys.stderr)

@@ -976,6 +976,25 @@ the one in the file of the subtask the main task's table names — the first `�
 that one file are still a refusal, because the marker is moved by rewriting it. When every row is
 closed there is no subtask to work on, and the gate says so instead of guessing.
 
+**Decomposition is flat, never nested.** A subtask exists to divide the main task's work, so a subtask
+of a subtask would divide a division: two lists to keep in step, and a phase read that walks down to a
+leaf — the very cost the split removes. Decompose by adding **another row to the main task's table**,
+marked with the subtask it breaks down:
+
+```markdown
+| ST-3 | probe the second caller | [ST-3.md](<task>/ST-3.md) | ⚠️ no progress in 5 visits |
+| ST-7 | narrow the input to one caller (for ST-3) | [ST-7.md](<task>/ST-7.md) | ⬜ open |
+| ST-8 | separate the two caches (for ST-3) | [ST-8.md](<task>/ST-8.md) | ⬜ open |
+```
+
+The marker is `(for ST-<k>)`. It is a label on a row, not a directory: `ST-3/ST-7.md` is not read, and
+a nested file is invisible to the gate.
+
+**After five visits to the same subtask, decompose it.** `bugfixer state <ledger> subtasks` counts the
+phase-3 entries per subtask from the journal and prints `5 visits — consider decomposing` on that row.
+It is a suggestion, not a refusal: a subtask that has been returned to five times is usually one whose
+work is not yet divided, and splitting it is cheaper than a sixth attempt at the same size.
+
 **An inline ledger still works.** A task with no subtask directory is read as one text, exactly as
 before: this shape is what a new task is written in, not a migration.
 

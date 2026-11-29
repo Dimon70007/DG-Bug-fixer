@@ -185,9 +185,34 @@ def state_of(ledger: Path) -> dict[str, Any]:
     return {"phase": phase, "status": status, "hypothesis": hypothesis, "transitions": transitions}
 
 
+def entries_into(events: list[dict[str, Any]], subtask: str) -> int:
+    """How many times this run entered a given subtask at phase 3.
+
+    The operator's threshold (2026-11-30 02:04): after **five** returns to the same subtask the run should
+    be asked to decompose it rather than continue. The journal is the only place that count exists — the
+    ledger records outcomes, not visits — so `advance` writes the active subtask with every transition.
+
+    Only phase-3 entries count: entering the same subtask to probe, then to conclude, is one line of work,
+    and counting every transition would hit five on a well-behaved run.
+
+    Args:
+        events: Journal records, oldest first.
+        subtask: ``ST-<k>`` to count.
+
+    Returns:
+        Number of ``advance`` records whose target is phase 3 for that subtask.
+    """
+    return sum(
+        1
+        for record in events
+        if record.get("event") == "advance"
+        and record.get("to") == 3
+        and str(record.get("subtask") or "") == subtask
+    )
+
+
 def main() -> int:
     """Print a ledger's journal, one record per line.
-
     Returns:
         ``0`` on success, ``2`` when the journal cannot be read.
     """

@@ -31,10 +31,22 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final
 
-#: How deep a sub-task may nest. ``ST-<k>.md`` is one level; ``ST-<k>/ST-<m>.md`` is two, for a
-#: sub-task that grew its own list. Bounded, like the secret scan's depth: a runaway tree under
-#: ``tasks/`` must not turn one hook call into a crawl of the project.
-MAX_DEPTH: Final[int] = 2
+#: How deep a sub-task may nest — **one level, and that is a rule, not a limit**.
+#:
+#: A subtask exists to divide one task's work, and a subtask of a subtask divides a division: the run then
+#: has two lists to keep in step, and reading a phase costs the whole path down to a leaf. Measured on the
+#: alternative: the saving comes from reading one file instead of many, and a nested tree restores the many.
+#: Decomposition is **flat** — every subtask is a file of the main task, marked with the subtask it was
+#: created to break down. See :data:`_PARENT_SUFFIX`.
+MAX_DEPTH: Final[int] = 1
+
+#: The marker that says which subtask a subtask was created for: `ST-7 (for ST-3)`.
+#:
+#: The operator's decision of 2026-11-30 02:04: decomposition goes flat, never nested, because a subtask
+#: is always created inside the solution of the main task. The parent is a **label on a row of the main
+#: task's table**, not a directory, so the reader still opens one file and the table still lists every
+#: subtask in one place.
+_PARENT_PATTERN: Final[str] = r"\(for\s+(ST-[\w.]+)\)"
 
 #: ``ST-<k>`` from a sub-task file name: ``ST-7.md`` and ``ST-7-journal.md`` are both ``ST-7``.
 _SUBTASK_ID_RE: Final[re.Pattern[str]] = re.compile(r"^(ST-[\w.]+)")
@@ -180,6 +192,36 @@ def subtask_id_of(path: Path) -> str:
     return match.group(1) if match else ""
 
 
+def parent_of(cell: str) -> str:
+    """The subtask a row was created to break down, from its own cell.
+
+    Decomposition is flat (2026-11-30 02:04): every subtask is a file of the main task, and one created to
+    divide another carries the marker `(for ST-<k>)` in its row. This reads that marker — it does not
+    create a second list, and it does not nest a directory.
+
+    Args:
+        cell: The subtask column of a row, e.g. ``"part 2 (for ST-3)"``.
+
+    Returns:
+        ``ST-<k>`` of the parent, or an empty string when the row is a top-level subtask.
+    """
+    match = re.search(_PARENT_PATTERN, cell)
+    return match.group(1) if match else ""
+
+
+def children_of(rows: "list[tuple[str, str]]", parent: str) -> list[str]:
+    """The subtasks a given subtask was decomposed into.
+
+    Args:
+        rows: ``(id, cell)`` pairs in table order.
+        parent: The subtask whose decomposition to list.
+
+    Returns:
+        Child ids in table order.
+    """
+    return [row_id for row_id, cell in rows if parent_of(cell) == parent]
+
+
 def task_directory(ledger: Path) -> Path:
     """The directory a ledger's sub-tasks live in (spec §5.3a).
 
@@ -200,9 +242,10 @@ def task_directory(ledger: Path) -> Path:
 def record_files(ledger: Path) -> list[Path]:
     """Sub-task files, which are the only files that may carry record headings.
 
-    ``ST-*.md`` one level under the task directory, and ``ST-*/ST-*.md`` for a sub-task with its own
-    list. Deliberately **not** every ``.md`` there: ``findings/`` and ``handoff-*.md`` reuse the same
-    ``### F<n> —`` heading for their own purposes, measured over ``TASK-086/``.
+    ``ST-*.md`` one level under the task directory, and **no deeper**: a subtask of a subtask is not a
+    shape this plugin reads (see :data:`MAX_DEPTH`). Deliberately **not** every ``.md`` there either:
+    ``findings/`` and ``handoff-*.md`` reuse the same ``### F<n> —`` heading for their own purposes,
+    measured over ``TASK-086/``.
 
     Args:
         ledger: Ledger file.
@@ -213,11 +256,7 @@ def record_files(ledger: Path) -> list[Path]:
     folder = task_directory(ledger)
     if not folder.is_dir():
         return []
-    found: list[Path] = [path for path in sorted(folder.glob("ST-*.md")) if path.is_file()]
-    for nested in sorted(folder.glob("ST-*/ST-*.md")):
-        if nested.is_file() and len(nested.relative_to(folder).parts) <= MAX_DEPTH:
-            found.append(nested)
-    return found
+    return [path for path in sorted(folder.glob("ST-*.md")) if path.is_file()]
 
 
 def _read(path: Path) -> Fragment:

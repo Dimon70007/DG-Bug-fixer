@@ -1,4 +1,4 @@
-"""What the split actually costs, and why the first answer was wrong (TASK-089 ST-5, TASK-090 ST-1).
+"""What the split actually costs, and why the first answer was wrong (TASK-089 ST-5).
 
 ST-5 shipped three economics numbers. Two survived; the third did not, and the way it failed is worth a
 test rather than a paragraph, because it failed **twice in the same direction** before anyone noticed.

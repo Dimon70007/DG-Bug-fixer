@@ -2392,7 +2392,7 @@ def recheck_without_probe(text: str | LedgerTexts, hypothesis: str) -> bool:
     return not probed
 
 
-def task_fingerprint(text: str) -> str:
+def task_fingerprint(text: str | LedgerTexts) -> str:
     """Fingerprint of the ``## Task`` block.
 
     The task may legitimately be refined; ``## Clarifications`` exists for that. But
@@ -2401,13 +2401,18 @@ def task_fingerprint(text: str) -> str:
     **warning**, not a refusal — the operator decides whether the task was
     clarified or replaced.
 
+    **Read from the main task only, deliberately.** §5.3a keeps `## Task` in one place, and a
+    subtask file that happens to contain the heading for its own reasons must not be able to move
+    the goalpost. This is the one reader the split leaves alone.
+
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Short fingerprint, or empty when there is no ``## Task`` block.
     """
-    match = _TASK_BLOCK_RE.search(text)
+    body_text = text.main.text if isinstance(text, LedgerTexts) else text
+    match = _TASK_BLOCK_RE.search(body_text)
     if match is None:
         return ""
     body = " ".join(match.group(1).split())
@@ -2416,12 +2421,12 @@ def task_fingerprint(text: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:_TASK_FINGERPRINT_CHARS]
 
 
-def task_drift(ledger: Path, text: str) -> str:
+def task_drift(ledger: Path, text: str | LedgerTexts) -> str:
     """Compare the task fingerprint with the one recorded at run start.
 
     Args:
         ledger: Ledger file.
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Warning text when the task changed, else empty. The first sight of a task is
@@ -2796,7 +2801,7 @@ _BASELINE_LINE_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 
-def is_tooling_ledger(text: str) -> bool:
+def is_tooling_ledger(text: str | LedgerTexts) -> bool:
     """Whether this ledger is a tooling task rather than a bug-fix run.
 
     The distinction decides what advice a refusal may give: a bug-fix run reaches phase 4 by writing
@@ -2809,13 +2814,18 @@ def is_tooling_ledger(text: str) -> bool:
     writes its first hypothesis. Without that, the phase-1 refusal stopped naming the transition to
     an agent that had done exactly what phase 1 asks, and a test caught it.
 
+    **Read over the whole run.** A split task's `H0` lives in its subtask file; read from the main
+    task alone it looked like a task that will never reach phase 4, and the refusal offered
+    `Phase gate: off` — a reachable action, and the wrong one.
+
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         ``True`` when the ledger has no attempt, no hypothesis, and no reproduction.
     """
-    if _RED_TEST_LINE_RE.search(text) or _BASELINE_LINE_RE.search(text):
+    joined = _joined(text)
+    if _RED_TEST_LINE_RE.search(joined) or _BASELINE_LINE_RE.search(joined):
         return False
     try:
         attempts = count_attempts(text)
@@ -2860,7 +2870,7 @@ def _closed_run_refusal(status: str, *, changelog: bool) -> str:
     )
 
 
-def _phase_ban_refusal(phase: int, ledger_text: str) -> str:
+def _phase_ban_refusal(phase: int, ledger_text: str | LedgerTexts) -> str:
     """The refusal for a code write outside phase 4, naming a path this ledger can take.
 
     Advice is part of the refusal, so it has to be reachable. For a **tooling** ledger — one with no
@@ -2870,7 +2880,7 @@ def _phase_ban_refusal(phase: int, ledger_text: str) -> str:
 
     Args:
         phase: Phase the run is in.
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         The refusal message.
@@ -3221,6 +3231,9 @@ def _decide(
             "and the refusals would look like a broken gate.",
             verdict_of="legacy-ledger",
         )
+    # One read of the run for the whole decision. The split moved `### H<n>` and `### F<n>` into
+    # `tasks/TASK-<n>/ST-<k>.md`, and a reader given only `text` would silently see none of them.
+    run = ledger_texts(ledger)
 
     # Invariant 55, before every other rule including the read/write split: escalation is not a
     # question of what the command does. `sudo cat file` is a read by intent and root by effect, so
@@ -3352,7 +3365,7 @@ def _decide(
     # about markers — telling the agent to add `Working on:` when the run is over is the
     # wrong next step.
     try:
-        attempts = count_attempts(text)
+        attempts = count_attempts(run)
     except CounterResetError as exc:
         return _deny(str(exc), verdict_of="counter-reset")
     if attempts >= MAX_ATTEMPTS:
@@ -3410,14 +3423,14 @@ def _decide(
     if phase != 4 and phase_gate_enabled(text) and _is_code_write(
         detail, ledger, tool, dev_plugin=dev_plugin
     ):
-        return _deny(_phase_ban_refusal(phase, text), verdict_of="phase-ban")
+        return _deny(_phase_ban_refusal(phase, run), verdict_of="phase-ban")
 
     # Invariant 27 (the edit is attributable to a named hypothesis) and §4 (markers are whole lines)
     # are still requirements of the record — the skill asks for both — but since invariant 53 they no
     # longer refuse a probe. The ledger carries the record either way, and a bookkeeping error is
     # reported in the phase-5 report rather than paid for with a refused edit.
 
-    if table_form_attempt(text) and not probe_phase:
+    if table_form_attempt(run) and not probe_phase:
         return _deny(
             "The ledger writes `Attempt`/`Recheck` as a table row. Markers are whole lines: "
             "write `Attempt 3 consumed` and `Recheck H1 #2` on their own line. The gate reads "
@@ -3441,7 +3454,7 @@ def _decide(
             + " It is reported, not refused (§10: writing is refused, access is not)."
         )
 
-    drift = task_drift(ledger, text)
+    drift = task_drift(ledger, run)
     if drift:
         return _allow(drift)
 
@@ -4121,15 +4134,19 @@ def _changelog_problem(args: dict[str, Any], ledger: Path) -> str:
             + " Remove it first — writing the entry would record a completed change beside an "
             "unresolved leak (§10, invariant 26)."
         )
-    if not re.search(r"^\*\*Verdict\.\*\*", text, re.MULTILINE):
+    # The verdict and the green run live beside the probe that produced them, so a split run is
+    # read over its fragments — main task first, then the active sub-file's evidence.
+    run = ledger_texts(ledger)
+    if not re.search(r"^\*\*Verdict\.\*\*", _joined(run), re.MULTILINE):
         return (
             "`CHANGELOG.md` is written only after a probe reached a verdict (spec §11a): the "
-            "entry says a change is finished, and there is no verdict in the task file yet. "
-            "Finish phase 4, record `**Verdict.**`, then write the entry."
+            "entry says a change is finished, and there is no verdict in "
+            f"{' or '.join(f.label for f in run.texts())} yet. Finish phase 4, record "
+            "`**Verdict.**`, then write the entry."
         )
     # Two independent conditions (invariant 49). The threshold applies to *coverage*; the run
     # itself has to be green in full — "75% of tests passed" is a failing suite, not a green one.
-    green_problem = _green_run_problem(text)
+    green_problem = _green_run_problem(run)
     if green_problem:
         return green_problem
     if not isinstance(content, str) or not content:
@@ -4304,7 +4321,7 @@ def _counted_change_problem(
     return ""
 
 
-def _green_run_problem(text: str) -> str:
+def _green_run_problem(text: str | LedgerTexts) -> str:
     """Check that the last full-suite run was green in every test (invariant 49, §11a).
 
     Two markers, both already written by the workflow (`ФАКТ (GREEN):` at step 4.7, and
@@ -4315,21 +4332,33 @@ def _green_run_problem(text: str) -> str:
     about the run as a whole. A suite where 75% of tests pass is a failing suite, and a changelog
     entry saying the change is done would be false.
 
+    **Read in run order.** The last green marker and the regression that may follow it are compared
+    by position, so the fragments must be in the order the work happened — main task, then sub-files
+    as the table lists them. Reading them in file-name order would let `ST-10.md` sort before
+    `ST-2.md` and decide which run is "last" by spelling.
+
     Args:
-        text: Ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         A refusal message, or an empty string when the last run was fully green.
     """
-    green = [match for match in re.finditer(r"^.*ФАКТ \(GREEN\):.*$", text, re.MULTILINE)]
-    if not green:
+    fragments = _fragments(text)
+    where = " or ".join(fragment.label for fragment in fragments)
+    greens: list[tuple[int, int, str]] = []
+    regressions: list[tuple[int, int]] = []
+    for index, fragment in enumerate(fragments):
+        for match in re.finditer(r"^.*ФАКТ \(GREEN\):.*$", fragment.text, re.MULTILINE):
+            greens.append((index, match.start(), match.group(0)))
+        for match in re.finditer(r"^.*ФАКТ \(регрессия\):.*$", fragment.text, re.MULTILINE):
+            regressions.append((index, match.start()))
+    if not greens:
         return (
             "`CHANGELOG.md` needs a green full-suite run first (spec §11a, §9): record "
-            "`ФАКТ (GREEN):` at step 4.7 with the command and its result. The entry claims the "
-            "change works, and no run proves it yet."
+            f"`ФАКТ (GREEN):` at step 4.7 with the command and its result. Read {where}, and no "
+            "run proves the change works yet."
         )
-    last = green[-1]
-    result = last.group(0)
+    last_index, last_offset, result = greens[-1]
     failed = re.search(
         r"\b(\d+\s+)?(failed|failure|failures|failing|error|errors)\b", result, re.IGNORECASE
     )
@@ -4341,13 +4370,15 @@ def _green_run_problem(text: str) -> str:
             "that passed. Fix the suite, then record the new run."
         )
     # A regression recorded after the green run means the baseline broke later: the green marker
-    # is then stale evidence about a tree that no longer exists.
-    after = text[last.end() :]
-    if re.search(r"^.*ФАКТ \(регрессия\):.*$", after, re.MULTILINE):
+    # is then stale evidence about a tree that no longer exists. Position in run order decides,
+    # and a position is (fragment, offset) — two markers in one file still have an order.
+    later = [entry for entry in regressions if entry > (last_index, last_offset)]
+    if later:
         return (
-            "a `ФАКТ (регрессия):` was recorded after the last green run, so the baseline broke "
-            "and that green marker describes a tree that no longer exists (spec §9: no "
-            "baseline-green test may fail). Fix the regression and run the full suite again."
+            "a `ФАКТ (регрессия):` was recorded after the last green run, in "
+            f"{fragments[later[-1][0]].label}, so the baseline broke and that green marker "
+            "describes a tree that no longer exists (spec §9: no baseline-green test may fail). "
+            "Fix the regression and run the full suite again."
         )
     return ""
 

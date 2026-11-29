@@ -181,7 +181,7 @@ one at the skill root, so the skill directory *is* the plugin:
 ```json
 {
   "name": "bug-fixer",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "hooks": "./hooks/hooks-cursor.json"
 }
 ```
@@ -772,6 +772,26 @@ commands are not. Baking `make test` into a skill makes it wrong in every projec
 not have a Makefile, and an agent that cannot find the mandated command improvises. A file
 read at startup keeps the skill portable and makes the project-specific assumptions
 reviewable, instead of invisibly encoded in prose.
+
+---
+
+## Version history
+
+The plugin's version is declared in four places and they must agree: `pyproject.toml`,
+`.cursor-plugin/plugin.json`, the `metadata.version` field of `SKILL.md`, and the plugin
+manifest example in §"Route A". There is no test holding them together yet — the numbers were
+checked by hand on 2026-11-29, which is why this section names all four instead of one.
+
+| Version | What it is | Tag |
+|---|---|---|
+| **3.2.0** | The state before phase-scoped reading: five phases, four invariants added in this cycle (52–55), the skill stating why a hypothesis exists and how to ask the operator. This is the last version whose cost model is "read the whole ledger". | `v3.2.0` |
+| 3.1.0 | Hypothesis purpose, question shape, the second `4→3` edge named | untagged |
+| 2.1.0 | Three phases, the fix written inside the hypothesis phase | `v2.1.0` |
+
+**Why 3.2.0 and not 4.0.0.** The next change (`tasks/TASK-089-phase-scoped-ledger-reading.md`)
+introduces phase-scoped reading, which is a **contract** change and will be 4.0.0. Tagging the
+state before it is what makes that comparison possible: `v3.2.0` is the baseline a 4.0.0 run can
+be measured against, and a tag on the change itself would have no "before" to point at.
 
 ---
 

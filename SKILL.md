@@ -156,14 +156,10 @@ is the defect the gate exists to prevent.
 writes, and the one thing it must not do: edit production code outside phase 4. The phase text in this
 file is the source; the prompt is its short form, not a second specification.
 
-**The headless path.** `runner/bugfixer_run.py` does the same loop without a subagent tool: it spawns a
-CLI agent per pass. Authentication is the CLI's own question — `cursor-agent login` once, or
-`CURSOR_API_KEY` in the environment; the runner requires neither and checks only that the binary is
-present. It exists for CI and overnight runs where no session is open, and it is an alternative, not a
-prerequisite: nothing in the phases requires it, and the native path needs no credential at all.
-
-**Which one to use.** If the environment has a subagent tool, use it: it is the same loop with no
-process to install, no key to export, and refusals visible in the session that must act on them.
+**Which one to use.** There is one: the subagent. A headless runner used to be shipped as an
+alternative for CI and overnight runs; it required a CLI credential and a second copy of every phase
+rule, and it was removed rather than maintained twice. Nothing in the phases depended on it — a run
+needs a session, a ledger and the test command, and this file says where each phase starts and ends.
 
 ---
 

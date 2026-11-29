@@ -160,11 +160,30 @@ def test_a_wrapped_interpreter_is_refused_too(gate, project: Path) -> None:
         'poetry run python -c "print(1)"',
         'env python3 -c "print(1)"',
         'cd /repo && poetry run python -c "print(1)"',
-        'sudo -E python3 -c "print(1)"',
+        # `sudo -E python -c` used to stand here. Since invariant 55 it is refused as
+        # `privilege-escalation` before the form is examined, so the case stopped proving anything
+        # about *wrapper* detection. `timeout` is a wrapper without escalation and keeps this test
+        # about the thing it was written for; the escalating case has its own test below.
+        'timeout 30 python3 -c "print(1)"',
     ):
         verdict = gate.decide(ledger=project, tool="shell", args={"command": command})
         assert not verdict.allow, f"{command} was allowed"
         assert verdict.verdict_of == "inline-script", f"{command}: {verdict.verdict_of}"
+
+
+def test_an_escalating_wrapper_is_refused_for_the_stronger_reason(gate, project: Path) -> None:
+    """`sudo python3 -c …` breaks two rules, and the refusal names the one that cannot be undone.
+
+    Both objections are true: an inline program the gate cannot read, and a privilege the agent may
+    not take. The report should carry the escalation, because that is the one the operator has to
+    know about — an unreadable `-c` costs a turn, root costs the boundary.
+    """
+    verdict = gate.decide(
+        ledger=project, tool="shell", args={"command": 'sudo -E python3 -c "print(1)"'}
+    )
+    assert not verdict.allow
+    assert verdict.verdict_of == "privilege-escalation", verdict.verdict_of
+    assert "sudo" in verdict.reason
 
 
 def test_a_wrapped_script_file_is_still_allowed(gate, project: Path) -> None:

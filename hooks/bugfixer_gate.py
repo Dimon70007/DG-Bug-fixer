@@ -1247,6 +1247,51 @@ def _payload_shape(args: dict[str, Any]) -> str:
     return "unknown"
 
 
+#: Programs that take the machine's privileges. Refused by **form**, in every phase, before the
+#: read/write classification: `sudo cat file` is a read by intent and an escalation by effect, and a
+#: rule that fires only on writes would let an agent take root to read a file (invariant 55).
+_ESCALATION_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:^|[;&|]\s*|\b(?:env|command|nohup|time|nice|exec|xargs)\s+)"
+    r"(sudo|su|doas|pkexec|runuser)(?=\s|$)",
+    re.IGNORECASE,
+)
+
+
+def _escalation_in(command: str) -> str | None:
+    """The privilege-escalation program this command runs, if any.
+
+    The command line is scanned with its quoted spans blanked, so a mention is not an act:
+    `echo "sudo make install"` writes no file and takes no privilege, and refusing it would be the
+    quoted-span false positive already measured at 96 of 3312 commands (invariant 45a).
+
+    Args:
+        command: Raw shell command line.
+
+    Returns:
+        The program name as written, or ``None``.
+    """
+    match = _ESCALATION_RE.search(_syntax_only(command))
+    return match.group(1) if match else None
+
+
+def _privilege_refusal(program: str) -> str:
+    """The refusal for a call that would run as another user (invariant 55).
+
+    Args:
+        program: The escalation program as written.
+
+    Returns:
+        The refusal message, naming what to do instead — an escalation the agent cannot perform is
+        still work that has to happen, and the operator is the one who performs it.
+    """
+    return (
+        f"this runs `{program}`, which changes who the command runs as. The plugin never escalates "
+        "privilege: an agent that can become root has no boundary left to test against, and the "
+        "harness cannot show the operator what was done under it. Run the privileged step "
+        "yourself, outside the session, and paste the result back — spec §15, invariant 55."
+    )
+
+
 def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
     """Classify a tool call as a write or not.
 
@@ -2800,6 +2845,15 @@ def _decide(
             "and the refusals would look like a broken gate.",
             verdict_of="legacy-ledger",
         )
+
+    # Invariant 55, before every other rule including the read/write split: escalation is not a
+    # question of what the command does. `sudo cat file` is a read by intent and root by effect, so
+    # classifying it first would let it through as a read — measured 2026-11-29: the gate answered
+    # allow to `sudo pytest tests/`, while §15 claimed it refused.
+    if tool in _SHELL_TOOLS:
+        escalated = _escalation_in(_shell_command(args) or "")
+        if escalated:
+            return _deny(_privilege_refusal(escalated), verdict_of="privilege-escalation")
 
     try:
         is_write, detail = _is_write_attempt(tool, args)

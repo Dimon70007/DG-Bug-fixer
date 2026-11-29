@@ -47,8 +47,7 @@
         "fsm::test_one_test_is_enough_when_the_corner_case_is_named",
         "fsm::test_proven_requires_an_attempt",
         "fsm::test_transition_needs_evidence",
-        "templates_v3::test_workflow_results_table_has_the_required_columns",
-        "harness::test_headless_prompt_demands_explicit_assumptions"
+        "templates_v3::test_workflow_results_table_has_the_required_columns"
       ]
     },
     "3": {
@@ -60,8 +59,6 @@
         "gate::test_below_the_attempt_cap_allows_phase4_writes",
         "gate::test_limit_reached_denies_writes",
         "limits_v3::test_twelve_attempts_exceed_the_cap",
-        "harness::test_attempt_cap_writes_limit_reached",
-        "harness::test_cap_stops_the_loop",
         "skill::test_counters_are_a_and_rechecks"
       ]
     },
@@ -539,7 +536,6 @@
         "gate::test_no_ledger_in_payload_is_refused_for_the_contract",
         "gate::test_no_ledger_refuses_and_says_how_to_start",
         "gate::test_the_gate_reads_only_the_project_contract",
-        "harness::test_missing_ledger_fails_closed",
         "init_and_required_contract::test_a_completed_contract_lets_the_gate_work_normally",
         "init_and_required_contract::test_a_missing_marker_counts_as_unverified",
         "init_and_required_contract::test_creating_the_contract_itself_is_never_refused",
@@ -900,6 +896,16 @@
         "terminal_phase_v3::test_the_cli_cannot_declare_a_phase_one_run_finished",
         "terminal_phase_v3::test_the_cli_still_blocks_a_run_from_any_phase"
       ]
+    },
+    "55": {
+      "text": "**Privilege escalation is refused by the gate, in every phase, whatever the call does with it.** `sudo`, `su`, `doas`, `pkexec` and `runuser` as the **program of a command segment** → `deny` with `verdict_of: privilege-escalation`, naming the program and how to hand the step to the operator. The check runs **before** the read/write classification and before every phase rule, because `sudo cat file` is a read by intent and an escalation by effect: refusing it only when it writes would let the agent take root to read. **Why a form and not a judgement:** the gate cannot know whether a privileged command is \"safe\", and §0 forbids guessing. **Scope — the command, not the words:** the search runs on the command line with quoted spans blanked, so `echo \"sudo make install\"` and a heredoc body that merely *mentions* it are untouched, while `env sudo …`, `a && sudo …` and `x | sudo …` are refused. A quoted `bash -c 'sudo …'` is executable content and is covered by invariant 51's scan instead. **Why this is an invariant and not a note:** measured 2026-11-29, this gate answered **allow** to `sudo pytest tests/` and to `pytest tests/ && sudo reboot`, while §15 claimed the opposite and the only two tests holding that claim belonged to the headless runner. A prohibition the gate does not enforce is a sentence, not a rule",
+      "tests": [
+        "privilege_v3::test_a_mention_or_an_ordinary_command_is_allowed",
+        "privilege_v3::test_an_escalated_read_is_refused_before_the_read_write_split",
+        "privilege_v3::test_escalation_after_a_separator_or_wrapper_is_refused",
+        "privilege_v3::test_escalation_is_refused",
+        "privilege_v3::test_the_refusal_tells_the_operator_what_to_do"
+      ]
     }
   },
   "support": {
@@ -989,27 +995,6 @@
         "emergency_switch_v3::test_the_documentation_explains_the_switch_and_its_two_ways_out"
       ]
     },
-    "runner (§7 report, prompts, dry run, resume)": {
-      "tests": [
-        "harness::test_repeated_failures_without_progress_stop_early",
-        "harness::test_every_pass_is_recorded",
-        "harness::test_dry_run_executes_nothing",
-        "harness::test_resume_skips_recorded_passes",
-        "harness::test_agent_cmd_without_placeholder_is_refused",
-        "harness::test_phase_prompt_matches_the_observed_phase",
-        "harness::test_probe_prompt_names_the_markers_phase_four_must_write",
-        "harness::test_every_phase_has_a_prompt",
-        "harness::test_the_transition_is_offered_whatever_the_suite_says",
-        "harness::test_a_run_walks_from_phase_one_to_the_phase_five_verdict",
-        "harness::test_a_closed_edge_is_not_invented",
-        "harness::test_a_pass_that_leaves_the_phase_unchanged_names_the_missing_marker",
-        "harness::test_the_mechanical_pass_cap_is_derived_from_the_attempt_cap",
-        "harness::test_a_same_phase_edge_is_proved_even_though_the_phase_does_not_move",
-        "harness::test_the_real_binary_walks_five_phases_through_subprocess",
-        "harness::test_the_real_binary_does_not_end_on_a_green_phase_one",
-        "harness::test_the_cursor_pass_is_launched_and_its_failure_is_readable"
-      ]
-    },
     "§0 (fail closed: unclear is not 'no')": {
       "tests": [
         "gate::test_phase1_allows_reads",
@@ -1030,7 +1015,6 @@
         "fail_loud::test_two_equally_new_ledgers_are_refused_with_the_candidates_named",
         "fail_loud::test_unreadable_input_denies",
         "fail_loud::test_a_refusal_always_carries_a_recommendation",
-        "harness::test_missing_test_command_fails_closed",
         "init_and_required_contract::test_no_suite_refusal_offers_three_concrete_ways_forward",
         "init_and_required_contract::test_a_refused_run_records_the_problem_for_the_user",
         "skill::test_skill_has_no_silent_fallbacks_in_its_own_instructions",
@@ -1039,9 +1023,9 @@
     },
     "§15 (sudo is never run by the agent)": {
       "tests": [
-        "harness::test_sudo_in_the_test_command_is_refused",
-        "harness::test_sudo_in_the_agent_command_is_refused"
-      ]
+        "inline_scripts_v3::test_an_escalating_wrapper_is_refused_for_the_stronger_reason"
+      ],
+      "unautomated": "The enforcement half of this rule is invariant 55: the gate refuses sudo, su, doas, pkexec and runuser by form, before the read/write split, with its own tests in test_bugfixer_privilege_v3.py. It is not repeated here because the matrix owns each test once and 55 is the row that states the enforcement. What this row keeps is the other half a reader of section 15 needs: a command that merely mentions the word is still allowed, which is exactly what the escalating-wrapper test pins."
     },
     "repo rule 5.4 (no inline Python in Bash)": {
       "tests": [
@@ -1061,14 +1045,7 @@
     },
     "§9 (the DONE criteria and terminal statuses)": {
       "tests": [
-        "skill::test_success_criterion_is_four_parts",
-        "harness::test_an_agent_claiming_success_with_a_red_suite_is_blocked",
-        "harness::test_a_green_suite_in_phase_one_is_a_transition_not_a_finish",
-        "harness::test_a_green_suite_in_phase_four_does_not_end_a_run",
-        "harness::test_a_confirmed_verdict_beside_a_red_suite_is_refused",
-        "harness::test_a_verdict_without_numbers_is_refused",
-        "harness::test_the_phase_five_verdict_ends_a_run",
-        "harness::test_a_status_done_written_in_phase_one_is_not_success"
+        "skill::test_success_criterion_is_four_parts"
       ]
     },
     "skill structure (referenced files exist, frontmatter, README)": {

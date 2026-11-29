@@ -129,18 +129,16 @@ bug-fixer/
 │   ├── cursor.hooks.json         # template for a project-level hook, if you wire it by hand
 │   ├── verify_harnesses.py
 │   └── *.json, *.ts              # adapter templates per agent
-├── runner/
-│   └── bugfixer_run.py           # optional autonomous loop
 └── templates/
     ├── finding-block.md          # F<n> block to append to the task file
     └── hypothesis-block.md       # H<n> block, one format for H0 and H1…Hn
 ```
 
 `SKILL.md` is the only file loaded up front. Everything else is optional tooling: the skill
-works by copying this folder, and the gate and runner are extra layers you opt into.
+works by copying this folder, and the gate is the extra layer you opt into.
 
-**The skill is self-contained.** The installer, the gate, and the runner all live inside this
-directory, so a clone of this repository installs itself without any parent project.
+**The skill is self-contained.** The installer and the gate both live inside this directory, so a
+clone of this repository installs itself without any parent project.
 
 ---
 
@@ -572,50 +570,29 @@ name should match `name`.
 
 ---
 
-## Optional: run the loop autonomously
+## Running the loop across passes
 
-The gate stops a dishonest move inside a pass. Nothing stopped a *human* from having to start
-each pass. The harness does:
+The gate stops a dishonest move inside a pass. Starting the next pass is the coordinator's job, and
+there is **one** way to do it: a subagent per pass, driven by the coordinator that keeps the ledger
+and performs the transition. `SKILL.md`, §"Driving the loop with a subagent", is the source.
 
-```bash
-make bugfixer-run LEDGER=tasks/TASK-123.md TEST_CMD='make test' AGENT=cursor
-```
-
-It runs the agent headlessly, phase by phase, and stops on evidence **the agent cannot fake**:
-
-| Condition | Result |
+| Step | Who |
 |---|---|
-| phase 5 reached, last probe `CONFIRMED`, report + results table, suite green | `DONE` |
-| a green suite anywhere else | a transition, not a finish — a green pass in phase 1 is `REPRODUCED` |
-| `CONFIRMED` beside a red suite | refused — the verdict contradicts the only party that saw both |
-| `A = 10` attempts | `LIMIT_REACHED` — the business limit |
-| `--max-passes` reached (default `A × 5` = 50) | `BLOCKED` — the mechanical guard, named apart from `A` |
-| the same failing test set twice with no ledger change and no transition | `BLOCKED` — no progress |
-| ledger already `DONE`/`BLOCKED` | stop |
+| read the phase and the active hypothesis | coordinator |
+| dispatch one subagent with the prompt for that phase | coordinator |
+| do the pass, write the markers and the `### F<n>` record | subagent |
+| run the full suite, record the exit code | coordinator |
+| perform the transition the guard allows | coordinator |
 
-A transition is offered after **every** pass, green or red: the guard reads the ledger's own
-evidence and decides, so the phase moves whenever the markers justify it, and a pass that leaves
-the phase where it was prints the refusal that names the missing marker.
+**What the loop will not do.** No `sudo` — the gate refuses it before the read/write split
+(§15, invariant 55), and there is no flag that lifts it. No parallel passes: two agents share one
+ledger, one phase and one journal. No PRs.
 
-The agent's own "all tests pass" is ignored. A run whose suite is red never ends `DONE` even if the
-agent wrote `STATUS: DONE` — that is asserted in `tests/test_bugfixer_harness.py`, because it is
-the single most common failure mode of autonomous agents. Success is the phase-5 verdict, not an
-exit code: a green suite is evidence for `ФАКТ (GREEN):`, and a `CONFIRMED` verdict with no
-before/after table is the case `PROVEN` refuses to call a fix.
-
-Artifacts per run: `logs/bugfixer-run-<stamp>/pass-NN/{prompt,agent.log,tests.log,result.json}`,
-plus one `F<n>` block per pass appended to the ledger. That block carries `Kind | research` and
-claims **no** verdict: a verdict belongs to the agent that saw the logs, or the pipeline would
-prove its own hypothesis.
-
-**Prerequisites.** `cursor-agent` on `PATH`. Authentication is the CLI's own business: run
-`cursor-agent login` once, or export `CURSOR_API_KEY` — the runner does not require either, and it no
-longer refuses a machine that chose the first (measured 2026-11-29, `probes/st26_cursor_auth.py`).
-`AGENT=command AGENT_CMD='./my-agent {prompt}'` plugs in any other harness.
-
-**What it will not do.** No `sudo` (it refuses, and refuses to run as root), no parallel agents,
-no PRs. It also does not replace the gate: install `hooks/` as well, or the agent can still edit
-production code outside Phase 4 within a pass.
+**There is no headless runner.** One used to ship in `runner/`, spawning a CLI agent per pass for CI
+and overnight runs. It needed a credential, it held a second copy of every phase rule — and by the end
+a third copy of the edge table — and it was never executed once outside its own tests. It was removed
+on 2026-11-29 rather than maintained twice (TASK-086, O-3). A run needs a session, a ledger and the
+test command; the phases say where each starts and ends.
 
 ---
 

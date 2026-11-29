@@ -381,3 +381,26 @@ def test_a_created_ledger_pays_once_the_work_is_divided(tmp_path: Path) -> None:
         f"and far less than one subtask, which pays {one_delta:+.1f}%: the difference between "
         f"{one_delta:+.1f}% and {many_delta:+.1f}% is what the division of work buys"
     )
+
+
+def test_splitting_further_than_the_work_divides_only_adds_the_list(tmp_path: Path) -> None:
+    """A subtask count beyond the number of roughly equal work units buys nothing and costs the list.
+
+    The price of one open is the main task **plus the biggest subtask**. With eight units, four files hold two
+    each and five files hold 2/2/2/1/1 — the biggest is still two units, so `M=5` reads exactly what `M=4`
+    reads and pays one more row of the list. This is why the skill makes `M` the operator's decision instead
+    of saying "split as much as you can": past the point where the work divides evenly, more subtasks is pure
+    overhead.
+    """
+    _, four_open = _created(tmp_path / "four", divisions=4)
+    _, five_open = _created(tmp_path / "five", divisions=5)
+    assert five_open > four_open, (
+        f"a fifth subtask that cannot take a whole unit of work must cost more than four, got "
+        f"{five_open} against {four_open}: the only difference between them is the subtask list"
+    )
+    # And the same count, evenly, does read less: the effect is the division of work, not the row count.
+    _, eight_open = _created(tmp_path / "eight2", divisions=8)
+    assert eight_open < four_open, (
+        f"eight files holding one unit each must read less than four holding two, got {eight_open} "
+        f"against {four_open}"
+    )

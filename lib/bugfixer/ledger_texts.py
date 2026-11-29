@@ -240,6 +240,41 @@ def _read(path: Path) -> Fragment:
     return Fragment(label=path.name, text=text, path=path)
 
 
+def _order_of(main_text: str) -> tuple[str, ...]:
+    """Sub-task ids in the order the main task's table lists them.
+
+    Read from text the caller already has, never from a second open: a ledger is opened once per call,
+    because the gate runs on every tool call and a redundant read is paid on every one of them.
+
+    Args:
+        main_text: Contents of the main task.
+
+    Returns:
+        Ids in table order, empty when there is no table. Parsed here rather than imported from the gate:
+        the gate imports this module, so the dependency runs one way.
+    """
+    order: list[str] = []
+    for line in main_text.splitlines():
+        match = _SUBTASK_ROW_RE.match(line)
+        if match is None:
+            continue
+        status_cell = match.group(4)
+        marker = status_cell.strip()[:1]
+        if marker in _SUBTASK_MARKERS:
+            order.append(match.group(1))
+    return tuple(order)
+
+
+#: A sub-task row of the status table (§5.3a). Same shape the gate parses, kept local so this module
+#: does not import the gate that imports it.
+_SUBTASK_ROW_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\|\s*\*{0,2}(ST-[\w.]+)\*{0,2}\s*\|([^|]*)\|([^|]*)\|([^|]*)\|"
+)
+
+#: The documented status markers. A row is a status row only when its fourth cell carries one.
+_SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⚠️", "⬜", "⏭", "❌"})
+
+
 def load(ledger: Path, *, order: tuple[str, ...] = ()) -> LedgerTexts:
     """Read the main task and its sub-files into one object.
 
@@ -248,15 +283,17 @@ def load(ledger: Path, *, order: tuple[str, ...] = ()) -> LedgerTexts:
 
     Args:
         ledger: Ledger file.
-        order: Sub-task ids in the order the main task's table lists them. Files the table does not
-            name keep their file-name order after the named ones.
+        order: Sub-task ids in the order the main task's table lists them. When empty, the order is read
+            from the main task's own text. Files the table does not name keep their file-name order
+            after the named ones.
 
     Returns:
         The fragments, main first.
     """
     main = _read(ledger)
+    ranked_ids = order or _order_of(main.text)
     files = record_files(ledger)
-    ranked: dict[str, int] = {subtask: index for index, subtask in enumerate(order)}
+    ranked: dict[str, int] = {subtask: index for index, subtask in enumerate(ranked_ids)}
     keyed = [(subtask_id_of(path), path) for path in files]
     keyed.sort(
         key=lambda item: (

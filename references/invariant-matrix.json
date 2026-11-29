@@ -79,7 +79,8 @@
         "split_economics_v3::test_one_subtask_saves_nothing",
         "split_economics_v3::test_the_saving_appears_as_the_work_is_divided",
         "split_economics_v3::test_a_subtask_file_is_never_larger_than_the_task_it_belongs_to",
-        "split_economics_v3::test_the_subtask_list_is_the_cost_of_one_subtask"
+        "split_economics_v3::test_the_subtask_list_is_the_cost_of_one_subtask",
+        "split_economics_v3::test_a_ledger_is_opened_once_per_build"
       ]
     },
     "3": {

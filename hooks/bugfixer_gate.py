@@ -1818,6 +1818,11 @@ def ledger_texts(ledger: Path) -> LedgerTexts:
     which files a reader sees. The active sub-task comes from the main task's own table: `Working on:`
     is a per-run marker now, and N sub-files may each carry one.
 
+    **The main task is opened once.** The gate runs on every tool call, so a second read of the same
+    file is a cost paid on every edit of every run — measured at one redundant open per call
+    (`probes/task089_plugin_overhead.py`). The table order therefore comes from the text already read,
+    not from a fresh parse of the path.
+
     Args:
         ledger: Ledger file.
 
@@ -1827,10 +1832,7 @@ def ledger_texts(ledger: Path) -> LedgerTexts:
     Raises:
         OSError: When the ledger itself cannot be read. A missing main task is not a split ledger.
     """
-    loaded = texts_module.load(
-        ledger,
-        order=_subtask_order(ledger),
-    )
+    loaded = texts_module.load(ledger)
     rows = parse_subtasks(loaded.main.text)
     if not rows:
         return loaded
@@ -1838,25 +1840,6 @@ def ledger_texts(ledger: Path) -> LedgerTexts:
     if open_rows:
         return loaded.with_active(open_rows[0].id, all_closed=False)
     return loaded.with_active("", all_closed=True)
-
-
-def _subtask_order(ledger: Path) -> tuple[str, ...]:
-    """Sub-task ids in the order the main task's table lists them.
-
-    Read on its own so :func:`ledger_texts` does not have to build the fragments twice. A table that
-    cannot be read yields no order, and files fall back to their name order.
-
-    Args:
-        ledger: Ledger file.
-
-    Returns:
-        Ids in table order, empty when the ledger has no table.
-    """
-    try:
-        text = ledger.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ()
-    return tuple(row.id for row in parse_subtasks(text))
 
 
 def _fragments(source: "str | LedgerTexts | Fragment") -> tuple[Fragment, ...]:

@@ -243,6 +243,33 @@ def test_a_subtask_file_is_never_larger_than_the_task_it_belongs_to(gate, tmp_pa
         )
 
 
+def test_a_ledger_is_opened_once_per_build(gate, tmp_path: Path) -> None:
+    """The gate runs on every tool call, so a redundant open is a cost paid on every edit of every run.
+
+    Measured before this test: `ledger_texts` read the main task for the table order and then for its
+    text — one extra open per call, for a run that may make hundreds of them. The order now comes from
+    the text already read.
+    """
+    ledger = _ledger(tmp_path, subtasks=3)
+    opened: list[str] = []
+    original = Path.read_text
+
+    def counting(path: Path, *args, **kwargs):
+        opened.append(path.name)
+        return original(path, *args, **kwargs)
+
+    Path.read_text = counting  # type: ignore[method-assign]
+    try:
+        gate.ledger_texts(ledger)
+    finally:
+        Path.read_text = original  # type: ignore[method-assign]
+
+    assert opened.count("TASK-700.md") == 1, (
+        f"the main task must be read once, was read {opened.count('TASK-700.md')} times: {opened}"
+    )
+    assert len(opened) == 4, f"main task plus three sub-files, got {opened}"
+
+
 def test_the_subtask_list_is_the_cost_of_one_subtask(gate, tmp_path: Path) -> None:
     """The operator's own estimate, tested: what a one-subtask split costs is a few percent.
 

@@ -1119,7 +1119,11 @@
         "measurement_v3::test_a_probe_ledger_validates_without_a_discriminator",
         "measurement_v3::test_an_empty_corpus_is_refused_even_with_three_good_controls",
         "measurement_v3::test_a_non_empty_corpus_does_not_bring_its_own_refusal",
-        "measurement_v3::test_never_declaring_a_corpus_is_not_the_same_as_declaring_zero"
+        "measurement_v3::test_never_declaring_a_corpus_is_not_the_same_as_declaring_zero",
+        "reread_measurement_v3::test_an_empty_transcript_directory_refuses_instead_of_counting_zero",
+        "reread_measurement_v3::test_the_correct_level_is_read_and_a_wrong_one_is_not",
+        "reread_measurement_v3::test_the_tool_call_bound_is_read_from_the_transcript_shape",
+        "reread_measurement_v3::test_the_entry_counter_ignores_other_plugins_skills"
       ]
     }
   }

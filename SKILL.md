@@ -246,7 +246,7 @@ prints it in full in its refusal message.
 Each transition is appended as one line to the run journal `<ledger>.bugfixer.jsonl` (§5.4). The
 journal **is kept by the gate, not by the agent**: an attempt to write into it is refused. The run
 state is the last line of the journal; there is no separate state file. The `### H<n>` and `###
-F<n>` records stay in the task file: that file may be written in any phase.
+F<n>` records stay in the task file or in its subtask files: those may be written in any phase.
 
 A pair with two meanings (`4→3`) **requires** `--edge`: the gate does not guess which of the two
 you meant.
@@ -711,9 +711,9 @@ the status "awaiting a probe", and the next session will take a closed task for 
 
 ## Subtask status — in the task file
 
-The gate reads the **main task file**; it opens subtask files only for secrets and `### F<n>`
-records. So a status written only in a subtask file does not exist for the plugin: it cannot tell a
-closed subtask from an unfinished one.
+The gate reads the **main task file** for status; it opens subtask files for secrets and for the
+`### H<n>`/`### F<n>` records they carry. So a status written only in a subtask file does not exist
+for the plugin: it cannot tell a closed subtask from an unfinished one.
 
 The subtask table in the main task is the only source. **The first character of the status cell is
 the marker**, the rest is text for a human:
@@ -865,22 +865,51 @@ is masked so that the refusal itself does not become a leak.
 
 ## Task file structure
 
-One file, two kinds of block. Numbers run through the file and are not reused.
+**A subtask is a file.** The main task holds four parts and nothing else; the work done on one
+subtask lives in its own file, in a directory named after the task number beside the ledger —
+`<task>/ST-<k>.md`.
+
+| # | Part of the main task | Written by |
+|---|---|---|
+| 1 | the description — the operator's own words, not edited | phase 0 |
+| 2 | the **phase-1 results** — `FAILING TEST:` and `BASELINE:` | phase 1 |
+| 3 | the **subtask list** — id, name, status marker, and a one-line summary once it is done | phases 2-3 |
+| 4 | the **report** — written when the run ends, `DONE` or `LIMIT_REACHED` | phase 5 |
+
+Everything else about a subtask — its hypothesis, its records, its measurements, the prose it
+produced — belongs in that subtask's own file. Numbers run once through the whole run and are never
+reused: the same record number in two files is refused, because a pointer to it would be ambiguous.
+
+`STATUS:`, `Counter reset:`, the journal and the report stay in the main task: they belong to the
+run, not to a subtask.
 
 ```markdown
+tasks/<ledger>.md
 ## Task
 <original description — not edited>
+
+## Phase 1 results
+FAILING TEST: pytest tests/test_a.py -> failed
+BASELINE: 1652/1654, red: test_old (issue #12)
 
 ## Clarifications
 Q: …  A: …
 Q: …  A: …
 Q: …  A: …
 
-## Iteration 1
+## Subtasks
+| # | Subtask | File | Status |
+|---|---|---|---|
+| ST-1 | route the stale read | [ST-1.md](<task>/ST-1.md) | ✅ done — key namespace was shared |
+| ST-2 | probe the second caller | [ST-2.md](<task>/ST-2.md) | ⬜ open |
 
-Working on: H2
+## Report
+Summary: …
+```
 
-### F1 — baseline
+```markdown
+<task>/ST-2.md
+### F1 — baseline of the second caller
 | Field | Value |
 |---|---|
 | Kind | research |
@@ -889,9 +918,6 @@ Working on: H2
 | Supersedes | — |
 | Iteration | 1 |
 | Outcome | BASELINE recorded |
-
-FAILING TEST: pytest tests/test_a.py -> failed
-BASELINE: 1652/1654, red: test_old (issue #12)
 
 ### H2 — <claim>
 | Field | Value |
@@ -906,6 +932,8 @@ BASELINE: 1652/1654, red: test_old (issue #12)
 
 #### Records
 - F4 → PROPOSED
+
+Working on: H2
 
 ### F6 — Probe of H2
 | Field | Value |
@@ -923,10 +951,15 @@ Bug: stable
 ФАКТ (GREEN): pytest -> 1654 passed
 Attempt 3 consumed
 Secrets scan: clean
-
-## Report
-Summary: …
 ```
+
+**`Working on:` is a per-run marker.** One subtask file may carry one; the run's active hypothesis is
+the one in the file of the subtask the main task's table names — the first `⬜` row. Two markers in
+that one file are still a refusal, because the marker is moved by rewriting it. When every row is
+closed there is no subtask to work on, and the gate says so instead of guessing.
+
+**An inline ledger still works.** A task with no subtask directory is read as one text, exactly as
+before: this shape is what a new task is written in, not a migration.
 
 **The history is appended to, but editing old records is allowed.** There is no hashing: debugging
 is research, and fixing your own typo must not be blocked. The norm is to append below.

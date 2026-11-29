@@ -124,7 +124,9 @@ See `templates/finding-block.md`. Three habits matter most:
 ## A worked ledger fragment
 
 This block is parsed by the same readers the gate uses, so it can be copied as a
-starting point and will not teach a format the gate cannot see.
+starting point and will not teach a format the gate cannot see. It belongs in the
+**subtask file** of the subtask you are working on; the main task keeps the four
+parts — description, phase-1 results, the subtask list and the report.
 
 ```markdown
 Working on: H2

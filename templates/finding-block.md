@@ -1,7 +1,9 @@
 # Finding block `### F<n>` — copy-paste template
 
-Append one block per cycle to the **task file**. Numbers are sequential across the
-whole file (`F1`, `F2`, …) and are never reused or reordered.
+Append one block per cycle to the **subtask file** — `<task>/ST-<k>.md`, the file of the subtask you
+are working on. Numbers are sequential across the whole run (`F1`, `F2`, …): the same number in the
+main task and a sub-file is the same record, and a duplicate is refused. They are never reused or
+reordered.
 
 `Kind` is what makes a record readable without guessing: `route` from phase 2,
 `research` from phase 3, `probe` from phase 4. Only a `probe` can close the move to

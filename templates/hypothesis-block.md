@@ -1,8 +1,9 @@
 # Hypothesis block `### H<n>` — copy-paste template
 
-Append one block per hypothesis to the **task file**. Numbers are sequential across
-the whole file (`H0`, `H1`, …) and are never reused or reordered. `H0` is the one
-obvious guess from phase 2; `H1…Hn` come from research in phase 3.
+Append one block per hypothesis to the **subtask file** — `<task>/ST-<k>.md`, the file of the
+subtask whose row in the main task's table is the one you are working on. Numbers are sequential
+across the whole run (`H0`, `H1`, …) and are never reused across the main task and every sub-file.
+`H0` is the one obvious guess from phase 2; `H1…Hn` come from research in phase 3.
 
 **One format.** `H0` and `H1…Hn` are parsed by the same reader. `H0` is not special
 enough to earn a second format, and a second format drifts from the first.

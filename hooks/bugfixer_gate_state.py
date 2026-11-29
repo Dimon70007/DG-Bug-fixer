@@ -250,21 +250,6 @@ def last_probe(ledger_text: str | "ledger_readers.LedgerTexts"):
     return probes[-1] if probes else None
 
 
-def _proof_scope(ledger_text: str | "ledger_readers.LedgerTexts"):
-    """The texts a verdict is read from.
-
-    Kept as a named function because two readers shared it while the scope was the active sub-file
-    only; the scope is now the whole run, and a future narrowing has one place to happen.
-
-    Args:
-        ledger_text: Ledger contents, or the main task plus its sub-files.
-
-    Returns:
-        The original argument: every fragment, in reading order.
-    """
-    return ledger_text
-
-
 def attempt_count(ledger_text: str | "ledger_readers.LedgerTexts") -> int:
     """Attempts that reached a code change, or ``-1`` when a reset is unauthorized.
 
@@ -353,18 +338,6 @@ def _label(ledger_text: str | "ledger_readers.LedgerTexts", fragment=None) -> st
     if isinstance(ledger_text, ledger_readers.LedgerTexts):
         return " and ".join(item.label for item in ledger_text.texts())
     return "the ledger"
-
-
-def _as_refusal(error: Exception) -> Refusal:
-    """Turn a reader's typed refusal into a transition refusal.
-
-    Args:
-        error: The exception a shared reader raised.
-
-    Returns:
-        The refusal, message unchanged.
-    """
-    return Refusal(str(error))
 
 
 def guard_reproduced(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:

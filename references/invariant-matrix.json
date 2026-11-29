@@ -17,7 +17,15 @@
         "cli_v3::test_state_lists_the_edges_and_reads_the_state",
         "skill::test_all_eight_edges_are_named",
         "skill::test_both_4_to_3_edges_are_distinguished",
-        "skill::test_fsm_surface_is_the_eight_edge_automaton"
+        "skill::test_fsm_surface_is_the_eight_edge_automaton",
+        "fsm_split_v3::test_reproduced_reads_the_phase_1_results_in_the_main_task",
+        "fsm_split_v3::test_already_tried_counts_an_attempt_in_a_closed_subtask",
+        "fsm_split_v3::test_first_guess_finds_h0_and_its_route_record_in_a_sub_file",
+        "fsm_split_v3::test_hypothesis_ready_reads_merge_and_the_new_hypothesis_in_the_sub_file",
+        "fsm_split_v3::test_proven_finds_all_seven_markers_in_the_active_sub_file",
+        "fsm_split_v3::test_next_in_queue_sees_the_marker_moved_to_another_sub_file",
+        "fsm_split_v3::test_queue_exhausted_reads_new_information_from_the_probe",
+        "fsm_split_v3::test_deepen_same_reads_the_delta_and_resolution_in_the_sub_file"
       ]
     },
     "2": {
@@ -47,7 +55,27 @@
         "fsm::test_one_test_is_enough_when_the_corner_case_is_named",
         "fsm::test_proven_requires_an_attempt",
         "fsm::test_transition_needs_evidence",
-        "templates_v3::test_workflow_results_table_has_the_required_columns"
+        "templates_v3::test_workflow_results_table_has_the_required_columns",
+        "fsm_split_v3::test_reproduced_refuses_and_names_the_file_it_read",
+        "fsm_split_v3::test_already_tried_refuses_when_no_sub_file_holds_an_attempt",
+        "fsm_split_v3::test_first_guess_refuses_when_the_active_subtask_is_unknown",
+        "fsm_split_v3::test_proven_ignores_a_confirmed_probe_in_the_closed_subtask",
+        "gate_split_v3::test_a_missing_green_run_is_still_refused_with_the_file_named",
+        "split_ledger_v3::test_a_duplicate_f_number_is_refused_naming_both_files",
+        "split_ledger_v3::test_a_gap_in_hypothesis_numbers_is_refused",
+        "gate_split_v3::test_an_attempt_gap_across_files_is_refused",
+        "split_ledger_v3::test_a_hypothesis_in_a_sub_file_is_parsed",
+        "split_ledger_v3::test_a_ledger_without_sub_files_is_read_as_one_text",
+        "split_ledger_v3::test_an_inline_string_is_still_accepted",
+        "split_ledger_v3::test_findings_and_handoffs_are_not_record_files",
+        "split_ledger_v3::test_records_come_in_table_order_not_file_name_order",
+        "gate_split_v3::test_a_hypothesis_in_a_sub_file_is_not_a_tooling_ledger",
+        "gate_split_v3::test_a_ledger_with_no_records_anywhere_is_still_tooling",
+        "gate_split_v3::test_an_attempt_in_a_sub_file_is_counted",
+        "gate_split_v3::test_the_verdict_and_the_green_run_are_found_in_the_sub_file",
+        "gate_split_v3::test_the_task_fingerprint_reads_the_main_task_only",
+        "split_ledger_v3::test_the_active_subtask_is_the_first_open_row",
+        "split_ledger_v3::test_an_all_closed_table_produces_no_active_subtask"
       ]
     },
     "3": {
@@ -829,7 +857,11 @@
         "ledger_v3::test_a_row_missing_its_status_is_skipped",
         "subtasks_v3::test_the_cli_lists_every_subtask_and_its_state",
         "subtasks_v3::test_the_cli_refuses_when_the_table_is_unusable",
-        "subtasks_v3::test_the_cli_says_so_when_there_is_no_table"
+        "subtasks_v3::test_the_cli_says_so_when_there_is_no_table",
+        "fsm_split_v3::test_advance_on_a_split_ledger_moves_the_phase",
+        "end_to_end_split_v3::test_a_split_ledger_walks_every_edge_to_done",
+        "end_to_end_split_v3::test_the_same_run_is_refused_when_host_is_missing_from_the_sub_file",
+        "end_to_end_split_v3::test_doctor_passes_on_a_project_whose_ledger_is_split"
       ]
     },
     "51": {

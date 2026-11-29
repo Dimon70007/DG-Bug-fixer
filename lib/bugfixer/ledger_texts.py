@@ -1,0 +1,322 @@
+"""Every text one run's records may live in (TASK-089 ST-5, spec §5.3a).
+
+A subtask is a file. The main task holds four parts — the description, the phase-1 results, the
+subtask list, the report — and everything done on a subtask lives in
+``tasks/TASK-<n>/ST-<k>.md``. The readers were written when a ledger was one text, so every one of
+them that looks for ``### H<n>`` or ``### F<n>`` must be given the *set* of texts now.
+
+Two decisions this module makes, both measured rather than assumed:
+
+**Records come from `ST-*.md` only.** The secret scan walks the whole task folder to depth 2, and
+that is right for a secret: it must be found wherever it was written. A record number is the
+opposite — it has to mean one thing. Measured over ``tasks/TASK-086/``: the heading ``### F1 —``
+exists in ``findings/journal.md`` *and* in ``ST-24-orchestrator-five-phases.md``, and
+``handoff-*.md`` carries descriptive ``### F2 —``/``### F4 —`` headings. A reader scoped like the
+secret scan would read three different ``F1``s as one record.
+
+**Order is the order work happened in, not the alphabet.** Fragments are ordered main first, then
+sub-files in the order the main task's subtask table lists them, then anything the table does not
+name, sorted. ``ФАКТ (GREEN):`` and ``ФАКТ (регрессия):`` are compared by position, so an order that
+came from file names would decide which run is "last" by spelling.
+
+**An inline ledger is not a special case.** A ``str`` handed to a reader becomes one anonymous
+fragment, so a ledger with no sub-files is parsed by the same code as a split one and the 133
+existing ledgers keep working with no migration.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Final
+
+#: How deep a sub-task may nest. ``ST-<k>.md`` is one level; ``ST-<k>/ST-<m>.md`` is two, for a
+#: sub-task that grew its own list. Bounded, like the secret scan's depth: a runaway tree under
+#: ``tasks/`` must not turn one hook call into a crawl of the project.
+MAX_DEPTH: Final[int] = 2
+
+#: ``ST-<k>`` from a sub-task file name: ``ST-7.md`` and ``ST-7-journal.md`` are both ``ST-7``.
+_SUBTASK_ID_RE: Final[re.Pattern[str]] = re.compile(r"^(ST-[\w.]+)")
+
+#: The label an inline string gets. Angle brackets cannot be a file name, so a refusal quoting it
+#: cannot be mistaken for a path that failed to open.
+INLINE_LABEL: Final[str] = "<ledger>"
+
+
+class NoOpenSubtaskError(LookupError):
+    """No subtask row is open, so there is no subtask whose file the run works on.
+
+    Raised by :meth:`LedgerTexts.require_active`, never by the constructor: a finished task has
+    every row closed and is a legitimate, readable ledger. Refusing to *build* the texts would make
+    the gate crash on every `DONE` split task, which is the opposite of what the rule is for.
+    """
+
+
+@dataclass(frozen=True)
+class Fragment:
+    """One text a reader must scan, and the name to quote when it refuses.
+
+    Attributes:
+        label: File name for a refusal, or :data:`INLINE_LABEL` for a bare string.
+        text: Full contents.
+        path: File it was read from, or ``None`` for an inline string.
+    """
+
+    label: str
+    text: str
+    path: Path | None = None
+
+
+@dataclass(frozen=True)
+class LedgerTexts:
+    """The main task and its sub-files, in the order a reader must see them.
+
+    Attributes:
+        main: The main task — `STATUS:`, `## Task`, `## Report`, the subtask list.
+        subfiles: Sub-task files, table order first.
+        active: ``ST-<k>`` of the first ``⬜`` row of the subtask table, or empty when the ledger
+            has no table (an inline ledger) or every row is closed.
+        all_closed: Whether a subtask table exists and none of its rows is open.
+    """
+
+    main: Fragment
+    subfiles: tuple[Fragment, ...] = ()
+    active: str = ""
+    all_closed: bool = False
+    _by_subtask: dict[str, Fragment] = field(default_factory=dict, repr=False, compare=False)
+
+    def texts(self) -> tuple[Fragment, ...]:
+        """Every fragment, main first.
+
+        Returns:
+            The fragments a reader scans when no single one is enough.
+        """
+        return (self.main, *self.subfiles)
+
+    def records(self) -> tuple[Fragment, ...]:
+        """Fragments that may carry ``### H<n>`` / ``### F<n>`` records.
+
+        Identical to :meth:`texts` today, and kept as its own name because the two sets are
+        allowed to diverge: a future main-task-only marker has somewhere to say so.
+
+        Returns:
+            Main task followed by every sub-file.
+        """
+        return self.texts()
+
+    @property
+    def is_split(self) -> bool:
+        """Whether any sub-file exists, i.e. the ledger is in the four-part shape."""
+        return bool(self.subfiles)
+
+    def fragment_of(self, subtask_id: str) -> Fragment | None:
+        """The sub-file that carries one sub-task.
+
+        Args:
+            subtask_id: ``ST-<k>`` as the main task's table spells it.
+
+        Returns:
+            The fragment, or ``None`` when no file for that sub-task was found.
+        """
+        return self._by_subtask.get(subtask_id)
+
+    def active_fragment(self) -> Fragment | None:
+        """The sub-file of the open sub-task, when there is one.
+
+        Returns:
+            The fragment, or ``None`` for an inline ledger or a task with no open row.
+        """
+        return self._by_subtask.get(self.active) if self.active else None
+
+    def require_active(self) -> Fragment:
+        """The active sub-file, or a refusal naming the table.
+
+        Returns:
+            The fragment the run is working on.
+
+        Raises:
+            NoOpenSubtaskError: When the table exists and no row is open. The message names the
+                table, because the fix is a marker there, not a file that failed to parse.
+        """
+        fragment = self.active_fragment()
+        if fragment is not None:
+            return fragment
+        if self.all_closed:
+            raise NoOpenSubtaskError(
+                f"every subtask row in {self.main.label} is closed (`✅`, `⏭` or `❌`), so there is "
+                "no subtask this run works on. Mark the remaining one `⬜` (open) or `⚠️` (partial "
+                "with an enumerable remainder) — a closed row cannot carry a hypothesis."
+            )
+        raise NoOpenSubtaskError(
+            f"{self.main.label} has no subtask table, so no subtask file could be selected. Write "
+            "the four-part task: description, phase-1 results, subtask list with status markers, "
+            "and the report (§5.3a)."
+        )
+
+    def with_active(self, subtask_id: str, *, all_closed: bool) -> LedgerTexts:
+        """A copy carrying the resolved active sub-task.
+
+        Args:
+            subtask_id: ``ST-<k>`` to mark active, or empty when there is none.
+            all_closed: Whether the table exists with no open row.
+
+        Returns:
+            This object with ``active`` and ``all_closed`` set.
+        """
+        return replace(self, active=subtask_id, all_closed=all_closed)
+
+
+def subtask_id_of(path: Path) -> str:
+    """``ST-<k>`` from a sub-task file name.
+
+    Args:
+        path: A file inside the task's own directory.
+
+    Returns:
+        The id as the task table spells it, or an empty string when the name carries none.
+    """
+    match = _SUBTASK_ID_RE.match(path.stem)
+    return match.group(1) if match else ""
+
+
+def task_directory(ledger: Path) -> Path:
+    """The directory a ledger's sub-tasks live in (spec §5.3a).
+
+    The name is the task number only — ``tasks/TASK-086/`` for ``tasks/TASK-086-…md``, never the
+    whole file stem: the stem put the scan in a directory that does not exist, and the gate then
+    reported a clean task while three sub-files sat unread.
+
+    Args:
+        ledger: Ledger file.
+
+    Returns:
+        The directory; it may not exist.
+    """
+    match = re.match(r"(TASK-\d+)", ledger.stem)
+    return ledger.parent / (match.group(1) if match else ledger.stem)
+
+
+def record_files(ledger: Path) -> list[Path]:
+    """Sub-task files, which are the only files that may carry record headings.
+
+    ``ST-*.md`` one level under the task directory, and ``ST-*/ST-*.md`` for a sub-task with its own
+    list. Deliberately **not** every ``.md`` there: ``findings/`` and ``handoff-*.md`` reuse the same
+    ``### F<n> —`` heading for their own purposes, measured over ``TASK-086/``.
+
+    Args:
+        ledger: Ledger file.
+
+    Returns:
+        Existing files, sorted. Empty when the task has no sub-task directory.
+    """
+    folder = task_directory(ledger)
+    if not folder.is_dir():
+        return []
+    found: list[Path] = [path for path in sorted(folder.glob("ST-*.md")) if path.is_file()]
+    for nested in sorted(folder.glob("ST-*/ST-*.md")):
+        if nested.is_file() and len(nested.relative_to(folder).parts) <= MAX_DEPTH:
+            found.append(nested)
+    return found
+
+
+def _read(path: Path) -> Fragment:
+    """Read one file into a fragment.
+
+    An unreadable sub-file becomes an empty fragment rather than an exception: the secret scan
+    already refuses that case with a message naming the file, and a reader crashing on it would
+    replace a useful refusal with a traceback.
+
+    Args:
+        path: File to read.
+
+    Returns:
+        The fragment.
+    """
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    return Fragment(label=path.name, text=text, path=path)
+
+
+def load(ledger: Path, *, order: tuple[str, ...] = ()) -> LedgerTexts:
+    """Read the main task and its sub-files into one object.
+
+    Active-subtask resolution is not done here: it needs the subtask table, which the gate parses.
+    The caller sets it with :meth:`LedgerTexts.with_active`.
+
+    Args:
+        ledger: Ledger file.
+        order: Sub-task ids in the order the main task's table lists them. Files the table does not
+            name keep their file-name order after the named ones.
+
+    Returns:
+        The fragments, main first.
+    """
+    main = _read(ledger)
+    files = record_files(ledger)
+    ranked: dict[str, int] = {subtask: index for index, subtask in enumerate(order)}
+    keyed = [(subtask_id_of(path), path) for path in files]
+    keyed.sort(
+        key=lambda item: (
+            ranked.get(item[0], len(ranked)),
+            item[0],
+            str(item[1]),
+        )
+    )
+    subfiles = tuple(_read(path) for _, path in keyed)
+    by_subtask: dict[str, Fragment] = {}
+    for (subtask, _), fragment in zip(keyed, subfiles):
+        if subtask:
+            by_subtask.setdefault(subtask, fragment)
+    return LedgerTexts(
+        main=main,
+        subfiles=subfiles,
+        _by_subtask=by_subtask,
+    )
+
+
+def inline(text: str) -> LedgerTexts:
+    """A single-text ledger, for a caller that already holds the contents.
+
+    Args:
+        text: Full ledger contents.
+
+    Returns:
+        One-fragment texts, identical in behaviour to the pre-split readers.
+    """
+    return LedgerTexts(main=Fragment(label=INLINE_LABEL, text=text))
+
+
+def fragments(source: str | LedgerTexts) -> tuple[Fragment, ...]:
+    """Adapt either input shape to a tuple of fragments.
+
+    The one adapter every reader uses: a ``str`` is still a legal argument, because that is what the
+    callers written before the split pass, and a second parser would drift from the first.
+
+    Args:
+        source: Ledger contents, or the multi-file object.
+
+    Returns:
+        Fragments to scan, in reading order.
+    """
+    if isinstance(source, LedgerTexts):
+        return source.texts()
+    return (Fragment(label=INLINE_LABEL, text=source),)
+
+
+def joined(source: str | LedgerTexts) -> str:
+    """Every fragment as one string, in reading order.
+
+    For the few rules that are genuinely about "the text" rather than about a block — a marker that
+    must appear somewhere in the run. Block-scoped readers must not use this: ``_block_body`` bounds
+    a block by the next heading, and a seam between two files is not a heading.
+
+    Args:
+        source: Ledger contents, or the multi-file object.
+
+    Returns:
+        Fragments joined by a blank line.
+    """
+    return "\n\n".join(fragment.text for fragment in fragments(source))

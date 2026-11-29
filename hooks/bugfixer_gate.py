@@ -46,6 +46,13 @@ if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
 from bugfixer import contract as contract_module  # noqa: E402
+from bugfixer import ledger_texts as texts_module  # noqa: E402
+from bugfixer.ledger_texts import (  # noqa: E402
+    INLINE_LABEL,
+    Fragment,
+    LedgerTexts,
+    NoOpenSubtaskError,
+)
 
 #: Exit codes shared with every adapter.
 EXIT_ALLOW: Final[int] = 0
@@ -931,6 +938,8 @@ class Record:
         supersedes: Record this one replaces, or empty.
         outcome: ``Outcome`` table field, verbatim.
         body: Full block text, for markers that live in prose.
+        source: File the block was read from, for a refusal that names where it looked. Empty for
+            an inline ledger, where there is no file to name.
     """
 
     id: str
@@ -941,6 +950,7 @@ class Record:
     supersedes: str
     outcome: str
     body: str
+    source: str = ""
 
 
 class UnknownToolError(RuntimeError):
@@ -1801,88 +1811,179 @@ def derive_status(hypothesis: Hypothesis) -> str:
     return "PROPOSED"
 
 
-def parse_hypotheses(text: str) -> dict[str, Hypothesis]:
-    """Parse every ``### H<n> — …`` block in the ledger.
+def ledger_texts(ledger: Path) -> LedgerTexts:
+    """Read a ledger and its sub-files, resolving the active sub-task (spec §5.3a).
+
+    The single place a run's texts are built, so the gate and the state CLI cannot disagree about
+    which files a reader sees. The active sub-task comes from the main task's own table: `Working on:`
+    is a per-run marker now, and N sub-files may each carry one.
+
+    Args:
+        ledger: Ledger file.
+
+    Returns:
+        The fragments plus the active sub-task id, empty when no row is open.
+
+    Raises:
+        OSError: When the ledger itself cannot be read. A missing main task is not a split ledger.
+    """
+    loaded = texts_module.load(
+        ledger,
+        order=_subtask_order(ledger),
+    )
+    rows = parse_subtasks(loaded.main.text)
+    if not rows:
+        return loaded
+    open_rows = [row for row in rows if row.marker == "⬜"]
+    if open_rows:
+        return loaded.with_active(open_rows[0].id, all_closed=False)
+    return loaded.with_active("", all_closed=True)
+
+
+def _subtask_order(ledger: Path) -> tuple[str, ...]:
+    """Sub-task ids in the order the main task's table lists them.
+
+    Read on its own so :func:`ledger_texts` does not have to build the fragments twice. A table that
+    cannot be read yields no order, and files fall back to their name order.
+
+    Args:
+        ledger: Ledger file.
+
+    Returns:
+        Ids in table order, empty when the ledger has no table.
+    """
+    try:
+        text = ledger.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ()
+    return tuple(row.id for row in parse_subtasks(text))
+
+
+def _fragments(source: "str | LedgerTexts | Fragment") -> tuple[Fragment, ...]:
+    """Every text a reader must scan.
+
+    One adapter, so a `str` — what every caller written before the split passes — stays legal and
+    is read by the same code as a split ledger. A single :class:`Fragment` is also accepted: a reader
+    that has already narrowed its scope to one file passes that file, not a fake ledger.
+
+    Args:
+        source: Ledger contents, the multi-file object, or one fragment.
+
+    Returns:
+        Fragments in reading order.
+    """
+    if isinstance(source, Fragment):
+        return (source,)
+    return texts_module.fragments(source)
+
+
+def _joined(source: "str | LedgerTexts | Fragment") -> str:
+    """Every fragment as one text, for the rules that are about "somewhere in the run".
+
+    Args:
+        source: Ledger contents, the multi-file object, or one fragment.
+
+    Returns:
+        Fragments joined by a blank line.
+    """
+    return "\n\n".join(fragment.text for fragment in _fragments(source))
+
+
+def parse_hypotheses(text: str | LedgerTexts) -> dict[str, Hypothesis]:
+    """Parse every ``### H<n> — …`` block in the run.
 
     One parser for ``H0`` and ``H1…Hn``: a second format would drift from the
     first, and ``H0`` is not special enough to earn one.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Hypothesis id to parsed hypothesis. Duplicate ids keep the first block and
         are reported by the caller, not silently merged.
     """
     hypotheses: dict[str, Hypothesis] = {}
-    for match in _HYPOTHESIS_HEADING_RE.finditer(text):
-        hyp_id = match.group(1)
-        block = _block_body(text, match.start())
-        fields = _fields(block)
-        raw_rank = fields.get("rank", "")
-        rank = int(raw_rank) if raw_rank.isdigit() else 0
-        draft = Hypothesis(
-            id=hyp_id,
-            assertion=match.group(2).strip(),
-            rank=rank,
-            status="PROPOSED",
-            declared_status=fields.get("status", ""),
-            proposed=fields.get("proposed", ""),
-            origin=fields.get("origin", ""),
-            mechanism=fields.get("mechanism", ""),
-            prediction=fields.get("prediction", ""),
-            discriminator=fields.get("discriminator", ""),
-            records=_record_links(block),
-        )
-        hypotheses.setdefault(
-            hyp_id, replace(draft, status=derive_status(draft))
-        )
+    for fragment in _fragments(text):
+        for match in _HYPOTHESIS_HEADING_RE.finditer(fragment.text):
+            hyp_id = match.group(1)
+            block = _block_body(fragment.text, match.start())
+            fields = _fields(block)
+            raw_rank = fields.get("rank", "")
+            rank = int(raw_rank) if raw_rank.isdigit() else 0
+            draft = Hypothesis(
+                id=hyp_id,
+                assertion=match.group(2).strip(),
+                rank=rank,
+                status="PROPOSED",
+                declared_status=fields.get("status", ""),
+                proposed=fields.get("proposed", ""),
+                origin=fields.get("origin", ""),
+                mechanism=fields.get("mechanism", ""),
+                prediction=fields.get("prediction", ""),
+                discriminator=fields.get("discriminator", ""),
+                records=_record_links(block),
+            )
+            hypotheses.setdefault(
+                hyp_id, replace(draft, status=derive_status(draft))
+            )
     return hypotheses
 
 
-def parse_records(text: str) -> list[Record]:
-    """Parse every ``### F<n> — …`` block in the ledger.
+def parse_records(text: str | LedgerTexts) -> list[Record]:
+    """Parse every ``### F<n> — …`` block in the run.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
-        Records in file order.
+        Records in reading order: the main task, then sub-files as its table lists them.
     """
     records: list[Record] = []
-    for match in _RECORD_HEADING_RE.finditer(text):
-        block = _block_body(text, match.start())
-        fields = _fields(block)
-        records.append(
-            Record(
-                id=match.group(1),
-                title=match.group(2).strip(),
-                kind=fields.get("kind", "").lower(),
-                scope=fields.get("scope", ""),
-                responds_to=fields.get("responds to", ""),
-                supersedes=fields.get("supersedes", ""),
-                outcome=fields.get("outcome", ""),
-                body=block,
+    for fragment in _fragments(text):
+        for match in _RECORD_HEADING_RE.finditer(fragment.text):
+            block = _block_body(fragment.text, match.start())
+            fields = _fields(block)
+            records.append(
+                Record(
+                    id=match.group(1),
+                    title=match.group(2).strip(),
+                    kind=fields.get("kind", "").lower(),
+                    scope=fields.get("scope", ""),
+                    responds_to=fields.get("responds to", ""),
+                    supersedes=fields.get("supersedes", ""),
+                    outcome=fields.get("outcome", ""),
+                    body=block,
+                    source=fragment.label if fragment.path is not None else "",
+                )
             )
-        )
     return records
 
 
-def count_attempts(text: str) -> int:
+def count_attempts(text: str | LedgerTexts) -> int:
     """Count probes that reached a code change, honouring an operator reset.
 
+    A split run keeps `Attempt <k> consumed` in the sub-file of the subtask that consumed it, so the
+    counter is the sum over the run. `Counter reset:` stays in the main task (§5.3a): it belongs to
+    the run, not to a subtask.
+
+    **What a reset voids.** An attempt inside the file of a **closed** subtask was paid before the
+    reset by definition — the subtask is finished. An attempt in an open sub-file may have been paid
+    after it, so it still counts. Without that rule a reset would either clear work the operator
+    asked to clear or silently forgive the newest overrun.
+
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
-        Number of ``Attempt <k> consumed`` lines after the last authorized reset.
+        Number of ``Attempt <k> consumed`` lines the cap still counts.
 
     Raises:
         CounterResetError: When any reset line is not the strict operator form.
             A reset the operator did not authorize would make the cap decorative.
     """
-    resets = list(_COUNTER_RESET_ANY_RE.finditer(text))
-    authorized = list(_COUNTER_RESET_RE.finditer(text))
+    joined = _joined(text)
+    resets = list(_COUNTER_RESET_ANY_RE.finditer(joined))
+    authorized = list(_COUNTER_RESET_RE.finditer(joined))
     if len(resets) != len(authorized):
         raise CounterResetError(
             "a `Counter reset:` line is missing its authorization. Only the operator may "
@@ -1890,8 +1991,41 @@ def count_attempts(text: str) -> int:
             "`Counter reset: A -> 0 (by operator: <reason>)`. An agent-written reset is "
             "not a reset."
         )
-    start = authorized[-1].end() if authorized else 0
-    return len(_ATTEMPT_RE.findall(text[start:]))
+    if not authorized:
+        return len(_ATTEMPT_RE.findall(joined))
+    if not isinstance(text, LedgerTexts):
+        return len(_ATTEMPT_RE.findall(joined[authorized[-1].end() :]))
+    main_resets = list(_COUNTER_RESET_RE.finditer(text.main.text))
+    if len(main_resets) != len(authorized):
+        raise CounterResetError(
+            "`Counter reset:` is written outside the main task. The `A` counter belongs to the "
+            "run, not to a subtask, so the reset has one legal place: the main task file (§5.3a)."
+        )
+    # Split run: the reset voids the main task's attempts before it and every closed subtask's.
+    total = len(_ATTEMPT_RE.findall(text.main.text[main_resets[-1].end() :]))
+    for fragment in text.subfiles:
+        if _closed_subtask(text, fragment):
+            continue
+        total += len(_ATTEMPT_RE.findall(fragment.text))
+    return total
+
+
+def _closed_subtask(text: LedgerTexts, fragment: Fragment) -> bool:
+    """Whether a sub-file belongs to a subtask the main task's table marks closed.
+
+    Args:
+        text: The run's fragments.
+        fragment: Sub-file in question.
+
+    Returns:
+        ``True`` when its subtask row carries `✅`, `⏭` or `❌`.
+    """
+    subtask = texts_module.subtask_id_of(Path(fragment.label))
+    if not subtask:
+        return False
+    return any(
+        row.id == subtask and row.closed for row in parse_subtasks(text.main.text)
+    )
 
 
 def count_rechecks(text: str, hypothesis: str) -> int:
@@ -1912,20 +2046,36 @@ def count_rechecks(text: str, hypothesis: str) -> int:
     return max(numbers) if numbers else 0
 
 
-def active_hypothesis(text: str) -> str:
-    """Read the ``Working on: H<n>`` pointer.
+def active_hypothesis(text: str | LedgerTexts) -> str:
+    """Read the ``Working on: H<n>`` pointer of the run.
+
+    `Working on:` is a **per-run** marker since §5.3a made a subtask a file: N sub-files may each
+    carry one, and they are not a contradiction — the run works on one subtask at a time. The marker
+    that counts is the one in the active subtask's file, chosen by the main task's own table. Two
+    markers in that one file are still ambiguous, because the marker is moved by rewriting it.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Hypothesis id, or empty when no marker is present.
 
-        Raises:
-        AmbiguousMarkerError: When more than one marker line exists. The marker is
-            moved by rewriting it, so two lines mean the rewrite went wrong — and
-            guessing which one is live would attach an edit to the wrong hypothesis.    """
-    markers = _WORKING_ON_RE.findall(text)
+    Raises:
+        AmbiguousMarkerError: When the active sub-file carries more than one marker line.
+        NoOpenSubtaskError: When the table exists and no row is open, so no sub-file is live.
+    """
+    if isinstance(text, LedgerTexts) and text.is_split:
+        fragment = text.require_active()
+        markers = _WORKING_ON_RE.findall(fragment.text)
+        if len(markers) > 1:
+            raise AmbiguousMarkerError(
+                f"{fragment.label} has more than one `Working on:` line ("
+                + ", ".join(markers)
+                + "). Rewrite the single marker instead of appending a second one, so an "
+                "edit cannot be attributed to the wrong hypothesis."
+            )
+        return markers[0] if markers else ""
+    markers = _WORKING_ON_RE.findall(_joined(text))
     if len(markers) > 1:
         raise AmbiguousMarkerError(
             "the ledger has more than one `Working on:` line ("
@@ -1936,23 +2086,23 @@ def active_hypothesis(text: str) -> str:
     return markers[0] if markers else ""
 
 
-def count_hypotheses(text: str) -> int:
+def count_hypotheses(text: str | LedgerTexts) -> int:
     """Count ``### H<n>`` blocks.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Number of hypothesis headings, duplicates included.
     """
-    return len(_HYPOTHESIS_HEADING_RE.findall(text))
+    return sum(len(_HYPOTHESIS_HEADING_RE.findall(fragment.text)) for fragment in _fragments(text))
 
 
-def unchecked_hypotheses(text: str) -> list[Hypothesis]:
+def unchecked_hypotheses(text: str | LedgerTexts) -> list[Hypothesis]:
     """List hypotheses that still need a probe, ordered by ``Rank``.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Hypotheses whose derived status is ``PROPOSED`` (including a partial hit that
@@ -1965,23 +2115,24 @@ def unchecked_hypotheses(text: str) -> list[Hypothesis]:
     )
 
 
-def table_form_attempt(text: str) -> bool:
+def table_form_attempt(text: str | LedgerTexts) -> bool:
     """Whether the ledger writes an attempt or recheck as a table row.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         ``True`` when the rejected table form is present.
     """
-    return bool(_TABLE_ATTEMPT_RE.search(text) or _TABLE_RECHECK_RE.search(text))
+    joined = _joined(text)
+    return bool(_TABLE_ATTEMPT_RE.search(joined) or _TABLE_RECHECK_RE.search(joined))
 
 
-def checked_hypotheses(text: str) -> list[Hypothesis]:
+def checked_hypotheses(text: str | LedgerTexts) -> list[Hypothesis]:
     """List hypotheses that already have a verdict.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Hypotheses whose derived status is not ``PROPOSED``, sorted by rank.
@@ -1992,7 +2143,120 @@ def checked_hypotheses(text: str) -> list[Hypothesis]:
     )
 
 
-def counter_problems(text: str) -> list[str]:
+def numbering_problems(text: str | LedgerTexts) -> list[str]:
+    """Refuse record and hypothesis numbers that mean two things or skip one.
+
+    §5.3a makes `### F<n>` numbers continuous across the main task and every sub-file, so that
+    `Responds to | F7` points at one block. A number written in two files, or a gap where a block was
+    deleted, breaks that: the first makes a pointer ambiguous, the second hides that a refuted
+    hypothesis was removed rather than kept.
+
+    Separate from :func:`counter_problems` on purpose — that one is about `Attempt` and `Recheck`
+    numbering, which belong to one counter, and a caller that reports one kind of problem should not
+    have to filter the other's out.
+
+    Args:
+        text: Ledger contents, or the main task plus its sub-files.
+
+    Returns:
+        Refusals naming both files and the number, in the order they were found.
+    """
+    problems: list[str] = []
+    problems.extend(_duplicate_numbers(_fragments(text), _RECORD_HEADING_RE, "F"))
+    problems.extend(_duplicate_numbers(_fragments(text), _HYPOTHESIS_HEADING_RE, "H"))
+    problems.extend(_sequence_gaps(text, _fragments(text), _RECORD_HEADING_RE, "F"))
+    problems.extend(_sequence_gaps(text, _fragments(text), _HYPOTHESIS_HEADING_RE, "H"))
+    return problems
+
+
+#: A record heading with a numeric id. `F33.1` is a sub-record of `F33` and is exempt from the
+#: sequence: it is a note on a record, not a record of its own (measured in `TASK-086/ST-24`).
+_PLAIN_NUMBER_RE: Final[re.Pattern[str]] = re.compile(r"^([FH])(\d+)$")
+
+
+def _duplicate_numbers(
+    fragments: tuple[Fragment, ...], pattern: re.Pattern[str], letter: str
+) -> list[str]:
+    """Find one number written into two fragments.
+
+    Args:
+        fragments: Texts to scan.
+        pattern: Heading pattern whose first group is the id.
+        letter: ``"F"`` or ``"H"``, for the message.
+
+    Returns:
+        One refusal per duplicated id, naming both files.
+    """
+    seen: dict[str, str] = {}
+    problems: list[str] = []
+    for fragment in fragments:
+        for match in pattern.finditer(fragment.text):
+            record_id = match.group(1)
+            if not _PLAIN_NUMBER_RE.match(record_id):
+                continue
+            previous = seen.get(record_id)
+            if previous is None:
+                seen[record_id] = fragment.label
+                continue
+            if previous == fragment.label:
+                # Two blocks with the same id **in one file** is the duplicate the run already
+                # refuses where it belongs: `count_hypotheses` reports "found 2", which tells the
+                # agent what to do. This reader exists for the split case, where no single reader
+                # ever saw both blocks. Refusing the single-file case here would replace the better
+                # message with a worse one.
+                continue
+            problems.append(
+                f"`{record_id}` is written in both {previous} and {fragment.label}. "
+                "Numbers run once through the whole run: a second block with the same id makes "
+                f"`Responds to | {record_id}` point at two different records (§5.3a)."
+            )
+            seen[record_id] = fragment.label
+    return problems
+
+
+def _sequence_gaps(
+    text: str | LedgerTexts, fragments: tuple[Fragment, ...], pattern: re.Pattern[str], letter: str
+) -> list[str]:
+    """Find the first gap in a number sequence.
+
+    A split run may legitimately start above `1` in a sub-file — the numbers continue from the main
+    task — so the sequence is checked over the whole run, in reading order.
+
+    Args:
+        text: The original source, for the inline case.
+        fragments: Texts to scan.
+        pattern: Heading pattern whose first group is the id.
+        letter: ``"F"`` or ``"H"``, for the message.
+
+    Returns:
+        One refusal for the first gap, or an empty list.
+    """
+    numbers = [
+        int(match.group(1)[1:])
+        for fragment in fragments
+        for match in pattern.finditer(fragment.text)
+        if _PLAIN_NUMBER_RE.match(match.group(1))
+    ]
+    if not numbers:
+        return []
+    # The sequence starts wherever the run chose to: a ledger whose first block is `F2` because
+    # `F1` was written in an earlier task is legitimate, and refusing it would make the reader
+    # stricter than §5.3a, which requires continuity and uniqueness rather than a starting point.
+    # What must not happen is a hole: `F1`, `F3` means `F2` was deleted.
+    expected = min(numbers)
+    for number in sorted(set(numbers)):
+        if number != expected:
+            where = "the run" if isinstance(text, LedgerTexts) else INLINE_LABEL
+            return [
+                f"`{letter}{expected}` is missing from {where}, and the numbers run without gaps. "
+                "A gap means a block was deleted: a removed hypothesis hides the refutation that "
+                "made it wrong, and a removed record breaks every `Responds to` that pointed at it."
+            ]
+        expected += 1
+    return []
+
+
+def counter_problems(text: str | LedgerTexts) -> list[str]:
     """Validate attempt, recheck and hypothesis numbering.
 
     Numbering is a real signal: ``Attempt`` ``{1..n}`` with a gap means a line was
@@ -2000,8 +2264,11 @@ def counter_problems(text: str) -> list[str]:
     meaningless. ``Recheck`` is per hypothesis and does not touch ``A``: fixing a
     broken test is repairing the instrument, not new work.
 
+    A split run keeps its attempts in the sub-file that consumed them, so the sequence is read over
+    the whole run in reading order — main task first, then sub-files as the table lists them.
+
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Refusals, in the order the ledger should fix them. Empty when numbering is
@@ -2015,9 +2282,10 @@ def counter_problems(text: str) -> list[str]:
         problems.append(str(exc))
         return problems
 
-    reset_at = [match.end() for match in _COUNTER_RESET_RE.finditer(text)]
+    joined = _joined(text)
+    reset_at = [match.end() for match in _COUNTER_RESET_RE.finditer(joined)]
     start = reset_at[-1] if reset_at else 0
-    attempts = [int(number) for number in _ATTEMPT_RE.findall(text[start:])]
+    attempts = [int(number) for number in _ATTEMPT_RE.findall(joined[start:])]
     expected = 1
     for number in attempts:
         if number != expected:
@@ -2070,18 +2338,19 @@ def counter_problems(text: str) -> list[str]:
     return problems
 
 
-def _rechecks_by_hypothesis(text: str) -> dict[str, list[int]]:
-    """Group recheck numbers by hypothesis, in file order.
+def _rechecks_by_hypothesis(text: str | LedgerTexts) -> dict[str, list[int]]:
+    """Group recheck numbers by hypothesis, in reading order.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         Hypothesis id to its recheck numbers.
     """
     grouped: dict[str, list[int]] = {}
-    for hypothesis, number in _RECHECK_RE.findall(text):
-        grouped.setdefault(hypothesis, []).append(int(number))
+    for fragment in _fragments(text):
+        for hypothesis, number in _RECHECK_RE.findall(fragment.text):
+            grouped.setdefault(hypothesis, []).append(int(number))
     return grouped
 
 
@@ -2100,18 +2369,18 @@ def _rechecked_hypotheses(text: str) -> list[str]:
     return list(_rechecks_by_hypothesis(text))
 
 
-def recheck_without_probe(text: str, hypothesis: str) -> bool:
+def recheck_without_probe(text: str | LedgerTexts, hypothesis: str) -> bool:
     """Whether a hypothesis has rechecks but no probe at all.
 
     Args:
-        text: Full ledger contents.
+        text: Ledger contents, or the main task plus its sub-files.
         hypothesis: Hypothesis id.
 
     Returns:
         ``True`` when rechecks exist for a hypothesis that was never probed.
     """
     rechecked = any(
-        hyp.upper() == hypothesis.upper() for hyp, _ in _RECHECK_RE.findall(text)
+        hyp.upper() == hypothesis.upper() for hyp, _ in _RECHECK_RE.findall(_joined(text))
     )
     if not rechecked:
         return False

@@ -148,6 +148,25 @@ ledger_readers: Final[ModuleType] = _load_gate()
 _journal = ledger_readers.journal
 
 
+def __getattr__(name: str):
+    """Re-export the shared ledger readers, including the split-ledger types.
+
+    The state CLI uses ``ledger_readers.<name>`` rather than importing the names directly: the gate
+    module is loaded by path, so a direct ``from`` would bind a second copy of the dataclasses and
+    ``isinstance`` would then disagree with the gate about the same object.
+
+    Args:
+        name: Attribute asked for.
+
+    Returns:
+        The gate module's attribute.
+
+    Raises:
+        AttributeError: When the gate has no such attribute.
+    """
+    return getattr(ledger_readers, name)
+
+
 class Refusal(NamedTuple):
     """A refused transition, with the reason the agent needs to act on."""
 
@@ -173,27 +192,37 @@ def load(ledger: Path) -> dict[str, Any]:
         raise SystemExit(2) from exc
 
 
-def count_markers(pattern: re.Pattern[str], ledger_text: str) -> int:
+def count_markers(pattern: re.Pattern[str], ledger_text: str | "ledger_readers.LedgerTexts") -> int:
     """Count anchored occurrences of a marker.
 
     Args:
         pattern: Anchored marker pattern.
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
-        Number of matches.
+        Number of matches over the whole run.
     """
+    if isinstance(ledger_text, ledger_readers.LedgerTexts):
+        return sum(len(pattern.findall(fragment.text)) for fragment in ledger_text.texts())
     return len(pattern.findall(ledger_text))
 
 
 # --- ledger-derived facts ----------------------------------------------------
 
 
-def verdict_of_last_probe(ledger_text: str) -> str:
-    """Verdict keyword of the most recent probe record.
+def verdict_of_last_probe(ledger_text: str | "ledger_readers.LedgerTexts") -> str:
+    """Verdict keyword of the most recent probe record in the run.
+
+    Read over the whole run, in reading order: after `NEXT_IN_QUEUE` the marker has already moved to
+    a hypothesis in another sub-file, while the refutation that justified the move is still in the
+    file it was proved in. Narrowing this to the active file made that legitimate move impossible —
+    measured, on the split fixture of `test_bugfixer_fsm_split_v3.py`.
+
+    What keeps a finished subtask's verdict from proving the open one is `PROVEN`'s own check: the
+    last probe must have been made in the active subtask.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         ``CONFIRMED``, ``REFUTED``, ``PARTIALLY``, ``DEGRADED``, or empty.
@@ -208,11 +237,11 @@ def verdict_of_last_probe(ledger_text: str) -> str:
     return ""
 
 
-def last_probe(ledger_text: str):
-    """The most recent ``Kind: probe`` record.
+def last_probe(ledger_text: str | "ledger_readers.LedgerTexts"):
+    """The most recent ``Kind: probe`` record in the run.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         The record, or ``None`` when no probe has been made.
@@ -221,11 +250,26 @@ def last_probe(ledger_text: str):
     return probes[-1] if probes else None
 
 
-def attempt_count(ledger_text: str) -> int:
+def _proof_scope(ledger_text: str | "ledger_readers.LedgerTexts"):
+    """The texts a verdict is read from.
+
+    Kept as a named function because two readers shared it while the scope was the active sub-file
+    only; the scope is now the whole run, and a future narrowing has one place to happen.
+
+    Args:
+        ledger_text: Ledger contents, or the main task plus its sub-files.
+
+    Returns:
+        The original argument: every fragment, in reading order.
+    """
+    return ledger_text
+
+
+def attempt_count(ledger_text: str | "ledger_readers.LedgerTexts") -> int:
     """Attempts that reached a code change, or ``-1`` when a reset is unauthorized.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
         The count, or ``-1`` when the ledger holds an agent-written reset.
@@ -236,19 +280,23 @@ def attempt_count(ledger_text: str) -> int:
         return -1
 
 
-def active_hypothesis_id(ledger_text: str) -> str:
+def active_hypothesis_id(ledger_text: str | "ledger_readers.LedgerTexts") -> str:
     """Active hypothesis, or ``"?"`` when the marker is ambiguous.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
-        Hypothesis id, ``""`` when absent, or ``"?"`` when two markers exist.
+        Hypothesis id, ``""`` when absent, ``"?"`` when two markers exist in the active file, or
+        ``"!"`` when no subtask row is open — a distinct value, because "no marker" and "no subtask
+        to put a marker in" need different advice.
     """
     try:
         return ledger_readers.active_hypothesis(ledger_text)
     except ledger_readers.AmbiguousMarkerError:
         return "?"
+    except ledger_readers.NoOpenSubtaskError:
+        return "!"
 
 
 def results_table_present(body: str) -> bool:
@@ -270,11 +318,11 @@ def results_table_present(body: str) -> bool:
     return False
 
 
-def _rank_of(ledger_text: str, hypothesis_id: str) -> int:
+def _rank_of(ledger_text: str | "ledger_readers.LedgerTexts", hypothesis_id: str) -> int:
     """Rank of a hypothesis, or ``0`` when absent or unranked.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
         hypothesis_id: Hypothesis id.
 
     Returns:
@@ -287,7 +335,39 @@ def _rank_of(ledger_text: str, hypothesis_id: str) -> int:
 # --- guards ------------------------------------------------------------------
 
 
-def guard_reproduced(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def _label(ledger_text: str | "ledger_readers.LedgerTexts", fragment=None) -> str:
+    """Where a guard looked, for the refusal text.
+
+    A refusal that says "missing `ФАКТ (GREEN):`" without saying which files were scanned sends the
+    agent to edit the wrong one — the one new requirement the split adds to every refusal.
+
+    Args:
+        ledger_text: Ledger contents, or the main task plus its sub-files.
+        fragment: The single fragment scanned, when the guard narrowed its scope.
+
+    Returns:
+        A file name, or a description of the set that was read.
+    """
+    if fragment is not None:
+        return fragment.label
+    if isinstance(ledger_text, ledger_readers.LedgerTexts):
+        return " and ".join(item.label for item in ledger_text.texts())
+    return "the ledger"
+
+
+def _as_refusal(error: Exception) -> Refusal:
+    """Turn a reader's typed refusal into a transition refusal.
+
+    Args:
+        error: The exception a shared reader raised.
+
+    Returns:
+        The refusal, message unchanged.
+    """
+    return Refusal(str(error))
+
+
+def guard_reproduced(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``REPRODUCED`` 1→2: a red test, a baseline, and a clarified task.
 
     Clarification is a precondition rather than advice because a task understood
@@ -302,17 +382,18 @@ def guard_reproduced(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
         A refusal naming the first missing marker, or ``None``.
     """
     del state
+    where = _label(ledger_text)
     if count_markers(_RED_TEST_RE, ledger_text) == 0:
         return Refusal(
-            "cannot enter Phase 2: the ledger has no failing test. Write the RED test, "
-            "run it, and record it on a line starting `FAILING TEST:` with the command "
-            "and the observed failure."
+            f"cannot enter Phase 2: no failing test in {where}. Phase-1 results are part 2 of the "
+            "main task, so the line belongs there. Write the RED test, run it, and record it on a "
+            "line starting `FAILING TEST:` with the command and the observed failure."
         )
     if count_markers(_BASELINE_RE, ledger_text) == 0:
         return Refusal(
-            "cannot enter Phase 2: the ledger has no baseline. Run the full suite before "
-            "any change and record it on a line starting `BASELINE:`, listing what was "
-            "already failing so a regression can be told from an old defect."
+            f"cannot enter Phase 2: no baseline in {where}. Run the full suite before any change "
+            "and record it on a line starting `BASELINE:`, listing what was already failing so a "
+            "regression can be told from an old defect."
         )
     if count_markers(_ASSUMPTION_RE, ledger_text) > 0:
         return None
@@ -322,14 +403,14 @@ def guard_reproduced(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
     if 1 <= pairs <= 2 and count_markers(_CLARIFICATION_GAP_RE, ledger_text) > 0:
         return None
     return Refusal(
-        "cannot enter Phase 2: task not clarified. Ask 3-7 questions in Phase 0 and record "
-        "them as `Q:`/`A:` pairs under `## Clarifications`. With fewer than three answers, "
+        f"cannot enter Phase 2: task not clarified in {where}. Ask 3-7 questions in Phase 0 and "
+        "record them as `Q:`/`A:` pairs under `## Clarifications`. With fewer than three answers, "
         f"name what is still unclear on a `Clarification gap:` line (found {pairs} pair(s), "
         "no gap line). Headless runs write `Assumption:` lines instead."
     )
 
 
-def guard_already_tried(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def guard_already_tried(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``ALREADY_TRIED`` 2→3: a paid attempt exists and nothing is confirmed.
 
     Phase 2 no longer probes, so "the obvious version failed" cannot be observed;
@@ -366,11 +447,14 @@ def guard_already_tried(ledger_text: str, state: dict[str, Any]) -> Refusal | No
     return None
 
 
-def guard_first_guess(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def guard_first_guess(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``FIRST_GUESS`` 2→4: exactly one obvious hypothesis, already active.
 
+    In a split run `H0` and the `F2` it proposes live in the subtask file, and `Working on:` is the
+    marker of the file the main task's table names — not of whichever file happens to carry one.
+
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
         state: Sidecar mapping (unused).
 
     Returns:
@@ -416,21 +500,29 @@ def guard_first_guess(ledger_text: str, state: dict[str, Any]) -> Refusal | None
             "first guess. Do not re-probe the obvious version."
         )
     if active_hypothesis_id(ledger_text) != "H0":
+        found = active_hypothesis_id(ledger_text)
+        if found == "!":
+            return Refusal(
+                "no subtask row is open, so no subtask file can carry `Working on: H0`. Mark the "
+                "one you are working on `⬜` in the main task's subtask table (§5.3a); every row "
+                "closed means the task is finished, not that a guess is waiting."
+            )
         return Refusal(
-            "no active hypothesis: write `Working on: H0` when creating it. Phase 4 needs "
-            "the marker to know which hypothesis an edit belongs to."
+            f"no active hypothesis in {_label(ledger_text)}: write `Working on: H0` when creating "
+            "it, in the sub-file of the open subtask. Phase 4 needs the marker to know which "
+            "hypothesis an edit belongs to."
         )
     return None
 
 
-def guard_hypothesis_ready(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def guard_hypothesis_ready(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``HYPOTHESIS_READY`` 3→4: an unchecked hypothesis is waiting and named.
 
     ``H0`` has already been probed by the time research runs, so the threshold is
     one *new* unchecked hypothesis, not two inside the phase.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
         state: Sidecar mapping (unused).
 
     Returns:
@@ -439,9 +531,10 @@ def guard_hypothesis_ready(ledger_text: str, state: dict[str, Any]) -> Refusal |
     del state
     if count_markers(_MERGE_RE, ledger_text) == 0:
         return Refusal(
-            "Phase 3 must record that merging was checked, on a `Merge:` line — "
-            "`Merge: H2 ← H3 — same prediction` or `Merge: none — <why the predictions "
-            "differ>`. Without it, duplicated hypotheses get probed twice."
+            f"Phase 3 must record that merging was checked, on a `Merge:` line in the active "
+            "subtask file — `Merge: H2 ← H3 — same prediction` or `Merge: none — <why the "
+            f"predictions differ>`. Not found in {_label(ledger_text)}; without it, duplicated "
+            "hypotheses get probed twice."
         )
     unchecked = ledger_readers.unchecked_hypotheses(ledger_text)
     if not unchecked:
@@ -457,14 +550,21 @@ def guard_hypothesis_ready(ledger_text: str, state: dict[str, Any]) -> Refusal |
     active = active_hypothesis_id(ledger_text)
     if active == "?":
         return Refusal(
-            "the ledger has more than one `Working on:` line. Rewrite the single marker "
-            "instead of appending another, so an edit cannot be attributed to the wrong "
+            "the active subtask file has more than one `Working on:` line. Rewrite the single "
+            "marker instead of appending another, so an edit cannot be attributed to the wrong "
             "hypothesis."
+        )
+    if active == "!":
+        return Refusal(
+            "no subtask row is open, so no subtask file can carry `Working on:`. Mark the one you "
+            "are working on `⬜` in the main task's subtask table (§5.3a); every row closed means "
+            "the task is finished, not that a hypothesis is waiting."
         )
     if not active:
         return Refusal(
-            "no active hypothesis: name the one to probe on a `Working on: H<n>` line, "
-            "picked by Rank (or the same `H` you just deepened)."
+            f"no active hypothesis in {_label(ledger_text)}: name the one to probe on a "
+            "`Working on: H<n>` line in the subtask file, picked by Rank (or the same `H` you just "
+            "deepened)."
         )
     if active not in {hypothesis.id for hypothesis in unchecked}:
         return Refusal(
@@ -474,7 +574,7 @@ def guard_hypothesis_ready(ledger_text: str, state: dict[str, Any]) -> Refusal |
     return None
 
 
-def _skipped_without_goal(ledger_text: str) -> str:
+def _skipped_without_goal(ledger_text: str | "ledger_readers.LedgerTexts") -> str:
     """Refuse ``SKIPPED`` that stands in for an unfinished probe (§5.1).
 
     A skipped hypothesis is legitimate only when another one reached ``CONFIRMED`` and the
@@ -523,7 +623,7 @@ def _skipped_without_goal(ledger_text: str) -> str:
     return ""
 
 
-def guard_proven(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def guard_proven(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``PROVEN`` 4→5: the verdict is backed by evidence mirrored per verdict type.
 
     The queue is deliberately not checked here: a ``CONFIRMED`` hypothesis closes the defect,
@@ -555,55 +655,65 @@ def guard_proven(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
         return Refusal(skipped_problem)
     probe = last_probe(ledger_text)
     assert probe is not None
+    if isinstance(ledger_text, ledger_readers.LedgerTexts) and ledger_text.is_split:
+        active = ledger_text.active_fragment()
+        if active is not None and probe.source and probe.source != active.label:
+            return Refusal(
+                f"cannot enter Phase 5: the last probe ({probe.id}) is in {probe.source}, and this "
+                f"run works on {active.label} ({ledger_text.active}). A verdict reached in another "
+                "subtask does not prove this one — probe it here, or finish it and move the table "
+                "marker first (§5.3a)."
+            )
+    where = probe.source or _label(ledger_text)
     if count_markers(_ATTEMPT_RE, probe.body) == 0:
         return Refusal(
-            "cannot enter Phase 5: no `Attempt <k> consumed` line, so the production code "
-            "was never changed (step 4.6). A fixed test is not a fixed bug."
+            f"cannot enter Phase 5: no `Attempt <k> consumed` line in {where}, so the production "
+            "code was never changed (step 4.6). A fixed test is not a fixed bug."
         )
     if count_markers(_RED_FACT_RE, probe.body) == 0:
         return Refusal(
-            "cannot enter Phase 5: no `ФАКТ (RED):` — nothing proves the target tests "
+            f"cannot enter Phase 5: no `ФАКТ (RED):` in {where} — nothing proves the target tests "
             "failed before the change."
         )
     if count_markers(_LOGS_FACT_RE, probe.body) == 0:
         return Refusal(
-            "cannot enter Phase 5: no `ФАКТ (логи):`. Without logs the cycle says the fix "
-            "worked but not why, and the next defect of the same class repeats."
+            f"cannot enter Phase 5: no `ФАКТ (логи):` in {where}. Without logs the cycle says the "
+            "fix worked but not why, and the next defect of the same class repeats."
         )
     if count_markers(_BUG_RE, probe.body) == 0:
         return Refusal(
-            "cannot enter Phase 5: the bug nature is not named. Write `Bug: stable` or "
+            f"cannot enter Phase 5: the bug nature is not named in {where}. Write `Bug: stable` or "
             "`Bug: flaky`; a flake and a bug are proved differently."
         )
     if count_markers(_GREEN_FACT_RE, probe.body) == 0:
         return Refusal(
-            "cannot enter Phase 5: no `ФАКТ (GREEN):` — the full suite after the change is "
-            "not recorded."
+            f"cannot enter Phase 5: no `ФАКТ (GREEN):` in {where} — the full suite after the "
+            "change is not recorded."
         )
     if count_markers(_SECRETS_RE, probe.body) == 0:
         return Refusal(
-            "cannot enter Phase 5: no `Secrets scan:` line. Step 4.6a was skipped, and the "
-            "gate cannot see the diff you wrote."
+            f"cannot enter Phase 5: no `Secrets scan:` line in {where}. Step 4.6a was skipped, and "
+            "the gate cannot see the diff you wrote."
         )
     if not results_table_present(probe.body):
         return Refusal(
-            "cannot enter Phase 5: no results table with the `До`, `После`, `Порог`, "
-            "`Вывод` columns (§11). 'It works' without before and after cannot be checked."
+            f"cannot enter Phase 5: no results table with the `До`, `После`, `Порог`, `Вывод` "
+            f"columns in {where} (§11). 'It works' without before and after cannot be checked."
         )
     target_tests = count_markers(_RED_TEST_RE, probe.body)
     if target_tests < 2 and count_markers(_CORNER_RE, probe.body) == 0:
         return Refusal(
-            "cannot enter Phase 5: one target test is not a boundary. Add a second test or "
-            "record `Corner cases: none — <why this behaviour has no edges>`."
+            f"cannot enter Phase 5: one target test in {where} is not a boundary. Add a second test "
+            "or record `Corner cases: none — <why this behaviour has no edges>`."
         )
     return None
 
 
-def guard_next_in_queue(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def guard_next_in_queue(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``NEXT_IN_QUEUE`` 4→4: refuted, and the next hypothesis is already named.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
         state: Sidecar mapping (unused).
 
     Returns:
@@ -657,11 +767,11 @@ def guard_next_in_queue(ledger_text: str, state: dict[str, Any]) -> Refusal | No
     return None
 
 
-def guard_queue_exhausted(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def guard_queue_exhausted(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``QUEUE_EXHAUSTED`` 4→3: refuted with nothing left to probe.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
         state: Sidecar mapping (unused).
 
     Returns:
@@ -701,14 +811,14 @@ def guard_queue_exhausted(ledger_text: str, state: dict[str, Any]) -> Refusal | 
     return None
 
 
-def guard_deepen_same(ledger_text: str, state: dict[str, Any]) -> Refusal | None:
+def guard_deepen_same(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[str, Any]) -> Refusal | None:
     """``DEEPEN_SAME`` 4→3: partially right, so the same hypothesis is deepened.
 
     The queue is irrelevant here: a partial hit is deepened, not abandoned for the
     next hypothesis and not returned to research as if it had failed.
 
     Args:
-        ledger_text: Full ledger contents.
+        ledger_text: Ledger contents, or the main task plus its sub-files.
         state: Sidecar mapping (unused).
 
     Returns:
@@ -774,8 +884,8 @@ def guard_deepen_same(ledger_text: str, state: dict[str, Any]) -> Refusal | None
         )
     if active_hypothesis_id(ledger_text) != probe.scope:
         return Refusal(
-            f"`DEEPEN_SAME` deepens the same hypothesis: keep `Working on: {probe.scope}`, "
-            f"found `{active_hypothesis_id(ledger_text) or 'nothing'}`."
+            f"`DEEPEN_SAME` deepens the same hypothesis: keep `Working on: {probe.scope}` in the "
+            f"active subtask file, found `{active_hypothesis_id(ledger_text) or 'nothing'}`."
         )
     return None
 
@@ -906,8 +1016,10 @@ def advance(
             "the move, stored in the journal."
         )
 
-    ledger_text = ledger.read_text(encoding="utf-8", errors="replace")
+    ledger_text = ledger_readers.ledger_texts(ledger)
     for problem in ledger_readers.counter_problems(ledger_text):
+        return None, Refusal(problem)
+    for problem in ledger_readers.numbering_problems(ledger_text):
         return None, Refusal(problem)
     refusal = chosen.guard(ledger_text, state)
     if refusal is not None:

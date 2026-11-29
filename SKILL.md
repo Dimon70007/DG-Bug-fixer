@@ -442,7 +442,7 @@ succeeds the run is in phase 1**, whatever the ledger now holds, and a phase-1 c
 
 | Step | Action | Record |
 |---|---|---|
-| 2.1 | Read the task and the whole history: are there `Attempt`s without `CONFIRMED` | — |
+| 2.1 | Read what `ALREADY_TRIED` needs: the attempt count and the last verdict — the whole history, because the read plan is not yet narrowed (**ST-6** measures `64-68%` of it as prose the decision never uses) | — |
 | 2.2a | Attempts exist → edge **`ALREADY_TRIED`**; step 2.3 is **not** performed | `### F<n> — route`, `Kind \| route`, `Outcome \| ROUTED` |
 | 2.2b | Otherwise — exactly one obvious hypothesis, in the §"Hypothesis" format, active at once | `F<n>` + `### H0` + `#### Records` + `- F<n> → PROPOSED` + `Working on: H0` |
 | 2.3 | **Only after 2.2b:** edge **`FIRST_GUESS`** | — |

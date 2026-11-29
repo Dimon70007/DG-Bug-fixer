@@ -27,6 +27,7 @@ The test asserts the shape of the answer, not one bench's number: `M=1` never sa
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -381,6 +382,49 @@ def test_a_created_ledger_pays_once_the_work_is_divided(tmp_path: Path) -> None:
         f"and far less than one subtask, which pays {one_delta:+.1f}%: the difference between "
         f"{one_delta:+.1f}% and {many_delta:+.1f}% is what the division of work buys"
     )
+
+
+def test_the_verdict_survives_a_filter_that_drops_the_prose(gate, tmp_path: Path) -> None:
+    """`ALREADY_TRIED` needs the outcome, not the reasoning that produced it.
+
+    The operator's point of 2026-11-30 02:25: the main task's table carries a status per subtask, so a phase-2
+    read does not have to open every sub-file's prose. This is the half of that claim the reader can hold
+    today — the filter keeps every marker the decision uses and drops the notes around them. Writing it as a
+    test, rather than a paragraph, is what stops the next session from "optimising" phase 2 by reading less
+    than the decision needs.
+
+    **The heading stays.** A first version of this filter dropped `### F<n> — title` along with the prose, and
+    `verdict_of_last_probe` returned empty: a record without its heading is not a record. That is the failure
+    this test exists to catch — a filter is only safe if the parser still recognises what it kept.
+    """
+    ledger = _ledger(tmp_path, subtasks=2)
+    folder = tmp_path / "tasks" / "TASK-700"
+    (folder / "ST-1.md").write_text(
+        "### F1 — probe\n"
+        "| Field | Value |\n|---|---|\n| Kind | probe |\n| Scope | H0 |\n| Outcome | REFUTED |\n\n"
+        "ФАКТ (логи): the mechanism is absent.\n"
+        "Attempt 1 consumed\n\n"
+        "## Working notes\nCandidate fixes considered and rejected, and prior art worth reading.\n",
+        encoding="utf-8",
+    )
+    texts = gate.ledger_texts(ledger)
+    whole = "\n\n".join(fragment.text for fragment in texts.texts())
+    keep = re.compile(
+        r"^### F\d+ — .*$"
+        r"|^\| (?:Kind|Scope|Outcome|Responds to) \|.*$"
+        r"|^[ \t]*[-*][ \t]+F\d+[ \t]*→.*$"
+        r"|^Attempt \d+ consumed\b.*$"
+        r"|^ФАКТ \((?:логи|RED|GREEN)\):.*$",
+        re.MULTILINE,
+    )
+    filtered = "\n\n".join(
+        "\n".join(keep.findall(fragment.text)) for fragment in texts.texts()
+    )
+    assert "Candidate fixes considered" not in filtered, "the prose must be gone"
+    assert [record.id for record in gate.parse_records(filtered)] == [
+        record.id for record in gate.parse_records(whole)
+    ], "the filter changed which records exist, so a decision read from it would differ"
+    assert gate.count_attempts(filtered) == gate.count_attempts(whole)
 
 
 def test_splitting_further_than_the_work_divides_only_adds_the_list(tmp_path: Path) -> None:

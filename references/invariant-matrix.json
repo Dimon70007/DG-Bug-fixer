@@ -93,7 +93,8 @@
         "decomposition_v3::test_flat_decomposition_with_a_parent_label_is_read",
         "decomposition_v3::test_the_parent_of_a_decomposed_subtask_is_read_from_its_row",
         "decomposition_v3::test_children_of_a_subtask_are_listed_in_table_order",
-        "split_economics_v3::test_splitting_further_than_the_work_divides_only_adds_the_list"
+        "split_economics_v3::test_splitting_further_than_the_work_divides_only_adds_the_list",
+        "split_economics_v3::test_the_verdict_survives_a_filter_that_drops_the_prose"
       ]
     },
     "3": {

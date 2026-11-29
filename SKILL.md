@@ -122,6 +122,51 @@ meaning of the action will do.
 
 ---
 
+## Driving the loop with a subagent
+
+The phases describe what to do **in one pass**. A run is usually several passes, and the thing that
+starts each pass is a **subagent**, not a second process.
+
+**Why a subagent.** Each pass needs a fresh context: one hypothesis, one probe, one set of markers. The
+coordinating session keeps the ledger, the phase and the queue; the subagent does the work of one pass
+and returns. That is the same reason the phases are separate — a pass that inherits the previous pass's
+reasoning repeats it.
+
+**The native path — no key, no external process.** In an environment with a subagent tool (Cursor:
+`Task`; the counterpart exists in the others), the coordinator dispatches a pass and then judges it:
+
+| Step | Who | Action |
+|---|---|---|
+| 1 | coordinator | read the phase and the active hypothesis from the ledger |
+| 2 | coordinator | dispatch one subagent with the prompt for **that phase** |
+| 3 | subagent | do the pass, write the markers, append the `### F<n>` record |
+| 4 | coordinator | run the full suite and record its exit code |
+| 5 | coordinator | ask the guard which edge is open: `bugfixer state <ledger> advance <phase> --edge <name> --evidence "<what justified it>"` |
+| 6 | coordinator | repeat from 1 until the phase-5 verdict, the cap, or a status |
+
+**One subagent per pass, never two at once.** Two passes share one ledger and one journal, so a parallel
+dispatch would have two writers on one phase. Parallelism inside a pass — several searches, several
+files — is fine and is the subagent's business.
+
+**What the coordinator does not delegate.** The suite (step 4) and the transition (step 5) stay with the
+coordinator. A subagent that could run the tests and move the phase would be judging its own work, which
+is the defect the gate exists to prevent.
+
+**Prompt for one pass.** Name the ledger, the phase, the active hypothesis, the markers that phase
+writes, and the one thing it must not do: edit production code outside phase 4. The phase text in this
+file is the source; the prompt is its short form, not a second specification.
+
+**The headless path.** `runner/bugfixer_run.py` does the same loop without a subagent tool: it spawns a
+CLI agent per pass. It needs that CLI's own credentials — `CURSOR_API_KEY` **or** a completed
+`cursor-agent login`, not both — and it exists for CI and overnight runs where no session is open. It is
+an alternative, not a prerequisite: nothing in the phases requires it, and the native path needs no
+credential at all.
+
+**Which one to use.** If the environment has a subagent tool, use it: it is the same loop with no
+process to install, no key to export, and refusals visible in the session that must act on them.
+
+---
+
 ## The state machine
 
 Eight edges. **The name is the key, the phase pair is the field.** Two edges lead `4→3`, and that

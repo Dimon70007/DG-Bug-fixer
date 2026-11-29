@@ -384,6 +384,103 @@ def test_a_same_phase_edge_is_proved_even_though_the_phase_does_not_move(tmp_pat
     assert _edges(ledger) == ["NEXT_IN_QUEUE"]
 
 
+# --- the real binary, through subprocess (ST-24 verification) ----------------
+
+
+def _shell_agent(tmp_path: Path, ledger: Path, fragments: Sequence[str]) -> Path:
+    """A fake agent that appends the next ledger fragment on each invocation.
+
+    An agent script rather than a Python stub, because this test drives the **installed entry point**
+    through `subprocess`: the point is that phase changes, journal writes and the verdict all work
+    across a process boundary, which no in-process stub can show.
+
+    The ledger path is written into the script rather than parsed out of the prompt: the first version
+    of this helper tried to strip it out of the prompt text and cut at the first dot in the path, so the
+    agent wrote nowhere and the test failed for a reason that had nothing to do with the runner.
+
+    Args:
+        tmp_path: Directory for the script, its counter and the fragments.
+        ledger: Ledger the fake agent appends to.
+        fragments: What to append on pass 1, 2, …; an exhausted list writes nothing.
+
+    Returns:
+        Path to the executable.
+    """
+    script = tmp_path / "fake-agent.sh"
+    counter = tmp_path / "agent-passes"
+    fragment_dir = tmp_path / "fragments"
+    fragment_dir.mkdir()
+    for index, fragment in enumerate(fragments, start=1):
+        (fragment_dir / f"{index:02d}.md").write_text(fragment, encoding="utf-8")
+    script.write_text(
+        "#!/bin/bash\n"
+        "set -u\n"
+        f'ledger="{ledger}"\n'
+        f'counter="{counter}"\n'
+        f'fragments="{fragment_dir}"\n'
+        'n=$(cat "$counter" 2>/dev/null || echo 0)\n'
+        "n=$((n+1))\n"
+        'echo "$n" > "$counter"\n'
+        'file=$(printf "%s/%02d.md" "$fragments" "$n")\n'
+        'if [ -f "$file" ]; then cat "$file" >> "$ledger"; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o750)
+    return script
+
+
+def test_the_real_binary_walks_five_phases_through_subprocess(tmp_path: Path) -> None:
+    """The whole loop end to end: real process, real FSM, real journal, real verdict.
+
+    Every other five-phase test calls `run()` in-process and replaces `_run_cmd`, so the entry point,
+    argument parsing, the state CLI's own subprocess calls and the ledger writes across a process
+    boundary were never exercised together. This one does exactly that, which is what ST-24's
+    verification asked for and what a probe in another process cannot replace.
+    """
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    agent = _shell_agent(
+        tmp_path, ledger, [BASELINE_FRAGMENT, ROUTE_FRAGMENT, PROBE_FRAGMENT, REPORT_FRAGMENT]
+    )
+    result = _run(
+        "--ledger", str(ledger),
+        "--test-cmd", "exit 0",
+        "--agent", "command",
+        "--agent-cmd", f"{agent} {{prompt}}",
+        "--max-passes", "6",
+        "--run-dir", str(tmp_path / "run"),
+    )
+    body = ledger.read_text(encoding="utf-8")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "STATUS: DONE" in body
+    assert _edges(ledger) == ["REPRODUCED", "FIRST_GUESS", "PROVEN"]
+    # The artifacts of a real run exist, not only the in-process bookkeeping.
+    assert (tmp_path / "run" / "pass-01" / "agent.log").is_file()
+    assert (tmp_path / "run" / "pass-04" / "result.json").is_file()
+    phases = [record.get("to") for record in jrnl.read(ledger) if record["event"] == "advance"]
+    assert phases == [2, 4, 5]
+
+
+def test_the_real_binary_does_not_end_on_a_green_phase_one(tmp_path: Path) -> None:
+    """The same entry point, with only the phase-1 fragment: a green suite must not end the run."""
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    agent = _shell_agent(tmp_path, ledger, [BASELINE_FRAGMENT])
+    result = _run(
+        "--ledger", str(ledger),
+        "--test-cmd", "exit 0",
+        "--agent", "command",
+        "--agent-cmd", f"{agent} {{prompt}}",
+        "--max-passes", "1",
+        "--run-dir", str(tmp_path / "run"),
+    )
+    body = ledger.read_text(encoding="utf-8")
+    assert result.returncode == 1, "a green suite outside phase 5 is not success"
+    assert "STATUS: DONE" not in body
+    assert _edges(ledger) == ["REPRODUCED"]
+
+
 # --- the verdict is what ends a run, checked directly ------------------------
 
 

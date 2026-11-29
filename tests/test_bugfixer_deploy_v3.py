@@ -358,13 +358,28 @@ def test_a_withdrawn_row_in_a_live_ledger_does_not_retire_it(tmp_path: Path) -> 
     Measured over 131 ledgers: a whole-file marker rule would have excluded three live ones
     (`TASK-071`, `TASK-073.1.5`, `TASK-079.2`). The marker only retires a ledger when it stands at
     the start of a line in the header and the line says the ledger itself is closed.
+
+    Two shapes are asserted, because the first alone passed for the wrong reason: a table row does not
+    begin with the phrase even after the marker is stripped, so a rule that lost the header limit would
+    still answer correctly. The second shape — the phrase at the start of a line, deep in a live
+    ledger's body — is what a missing header limit actually gets wrong.
     """
     gate = _load("bugfixer_gate_retired2", _SKILL / "hooks" / "bugfixer_gate.py")
-    live = (
+    table_row = (
         "# TASK-3 — live work\n\n## Status\n\nopen\n\n"
         "| ST-3 | withdraw the idea | ⛔ **withdrawn after research** |\n"
     )
-    assert gate.ledger_is_retired(live) is False
+    assert gate.ledger_is_retired(table_row) is False
+
+    late_banner = (
+        "# TASK-4 — live work\n\n## Status\n\nopen\n\n"
+        + "".join(f"### H{n} — a hypothesis\n| Rank | {n} |\n\n" for n in range(1, 12))
+        + "⛔ **Superseded 2026-06-01 by TASK-9** — this paragraph is historical.\n"
+    )
+    assert gate.ledger_is_retired(late_banner) is False, (
+        "a closure phrase in the body of a live ledger is history, not a retirement; only the header "
+        "declares the ledger itself closed"
+    )
 
 
 def test_a_retired_ledger_is_stated_rather_than_silently_skipped(tmp_path: Path) -> None:

@@ -990,7 +990,9 @@
         "harness::test_a_closed_edge_is_not_invented",
         "harness::test_a_pass_that_leaves_the_phase_unchanged_names_the_missing_marker",
         "harness::test_the_mechanical_pass_cap_is_derived_from_the_attempt_cap",
-        "harness::test_a_same_phase_edge_is_proved_even_though_the_phase_does_not_move"
+        "harness::test_a_same_phase_edge_is_proved_even_though_the_phase_does_not_move",
+        "harness::test_the_real_binary_walks_five_phases_through_subprocess",
+        "harness::test_the_real_binary_does_not_end_on_a_green_phase_one"
       ]
     },
     "§0 (fail closed: unclear is not 'no')": {

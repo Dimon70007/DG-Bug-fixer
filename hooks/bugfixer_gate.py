@@ -697,6 +697,117 @@ _WRITE_TOOLS: Final[frozenset[str]] = frozenset(
 #: Harness tool names that run shell commands.
 _SHELL_TOOLS: Final[frozenset[str]] = frozenset({"bash", "shell", "exec", "run_terminal_cmd", "terminal"})
 
+#: Keys whose presence means "this payload carries content to be written". A payload with a place and
+#: one of these is a write **whatever the tool is called** — the harnesses disagree on names and agree
+#: on shape, so the shape is what the gate can rely on (invariant 52).
+_CONTENT_KEYS: Final[tuple[str, ...]] = (
+    "content",
+    "new_string",
+    "newStr",
+    "new_str",
+    "newText",
+    "new_text",
+    "new_source",
+    "replacement",
+    "patch",
+    "diff",
+    "edits",
+    "insert",
+)
+
+#: Keys whose presence means "this payload names a place". Without content it is a read: a path and
+#: nothing to put at it.
+_PLACE_KEYS: Final[tuple[str, ...]] = (
+    "file_path",
+    "filePath",
+    "path",
+    "target_file",
+    "notebook_path",
+    "file",
+    "source_path",
+    "destination",
+)
+
+#: Keys that carry a nested call. A proxy renames nothing and hides the real tool inside its payload;
+#: `CallDynamicTool` is Cursor's, with 1 330 recorded calls and no exception (invariant 52).
+_PROXY_NAME_KEYS: Final[tuple[str, ...]] = ("toolName", "tool_name", "name")
+_PROXY_ARGS_KEYS: Final[tuple[str, ...]] = ("arguments", "args", "input", "tool_input")
+
+#: Keys a *query* carries: they select something from a place rather than replace it. They make a
+#: payload a read even with no place, because "find what matches this" cannot write.
+_SELECTOR_KEYS: Final[tuple[str, ...]] = (
+    "pattern",
+    "query",
+    "regex",
+    "search",
+    "glob_pattern",
+    "globPattern",
+    "output_mode",
+    "head_limit",
+    "max_results",
+    "questions",
+)
+
+#: Verb fragments that make a name a **reader**. Fragments, not names: a harness may call its reader
+#: `read_file`, `ReadFile`, `file_read` or `cat`; the verb survives all four, an exact list does not
+#: (invariant 52). Matched against **tokens**, not substrings: `frobnicate` contains `cat`, and a
+#: substring test called it a reader — measured, and it is the reason this matcher splits on case and
+#: separators before comparing.
+_READ_VERBS: Final[tuple[str, ...]] = (
+    "read",
+    "cat",
+    "show",
+    "get",
+    "list",
+    "ls",
+    "find",
+    "search",
+    "grep",
+    "rg",
+    "glob",
+    "fetch",
+    "view",
+    "stat",
+    "head",
+    "tail",
+    "preview",
+    "inspect",
+    "query",
+    "print",
+)
+
+#: Verb fragments that make a name a **writer**. These win over the read verbs when both appear, so
+#: `read_and_write` is a write: the dangerous reading of an ambiguous name is the one to take.
+_WRITE_VERBS: Final[tuple[str, ...]] = (
+    "write",
+    "edit",
+    "create",
+    "delete",
+    "remove",
+    "rm",
+    "unlink",
+    "move",
+    "rename",
+    "copy",
+    "mkdir",
+    "touch",
+    "truncate",
+    "patch",
+    "replace",
+    "insert",
+    "append",
+    "save",
+    "put",
+    "upload",
+    "format",
+    "chmod",
+    "chown",
+    "install",
+    "commit",
+    "push",
+    "apply",
+)
+
 #: Tools that provably cannot mutate the filesystem. Anything outside all three sets is
 #: *unknown*, and unknown is not silently allowed: during an active run it fails closed, because
 #: a harness renaming a tool must not turn the gate into decoration. Adding a name here is a
@@ -1016,15 +1127,140 @@ def _shell_command(args: dict[str, Any]) -> str:
     return ""
 
 
+def _name_tokens(tool: str) -> list[str]:
+    """Split a tool name into its words.
+
+    Harnesses spell the same action `read_file`, `ReadFile`, `file-read` and `readFile`, so the name is
+    split on case changes, underscores, dashes and dots. Matching verbs against these tokens is what
+    keeps `frobnicate` from reading as `cat` — a substring test did exactly that, measured.
+
+    Args:
+        tool: Tool name as the harness sent it.
+
+    Returns:
+        Lowercase words, in order.
+    """
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool)
+    return [word for word in re.split(r"[^a-zA-Z0-9]+", spaced.lower()) if word]
+
+
+def _name_says_write(tool: str) -> bool:
+    """Whether the tool's own name announces a write.
+
+    The second signal, used where the payload cannot decide: `delete` names a path and nothing else,
+    and is indistinguishable from a read by shape alone. Its name is the only thing that says which.
+
+    The lists are **verbs**, matched against the name's words: a harness may call its reader
+    `read_file`, `ReadFile` or `file_read`, and a list of exact spellings would have to grow with every
+    release of every harness. A write verb wins over a read verb, so an ambiguous `read_and_write` is
+    read as a write — the dangerous reading is the one to take.
+
+    Args:
+        tool: Tool name.
+
+    Returns:
+        ``True`` when one of the name's words is a write verb.
+    """
+    tokens = _name_tokens(tool)
+    return any(token in _WRITE_VERBS for token in tokens) or tool.lower() in _WRITE_TOOLS
+
+
+def _name_says_read(tool: str) -> bool:
+    """Whether the tool's own name announces a read.
+
+    Args:
+        tool: Tool name.
+
+    Returns:
+        ``True`` when one of the name's words is a read verb and no word is a write verb.
+    """
+    if _name_says_write(tool):
+        return False
+    tokens = _name_tokens(tool)
+    return any(token in _READ_VERBS for token in tokens) or tool.lower() in _SAFE_TOOLS
+
+
+def _unwrap_proxy(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The call a proxy payload carries, if it carries one.
+
+    A proxy is a wrapper the harness inserts: the real tool is named inside the payload and its own
+    arguments sit one level down. Cursor's `CallDynamicTool` is the measured case — 1 330 calls in this
+    repository's transcripts, every one refused by name while the inner tool was `TodoWrite`,
+    `SwitchMode`, `Read` or `Write`.
+
+    Unwrapping is **not** a bypass: the inner call is classified by the same rules, so a wrapper around
+    `Write` is still a write and a wrapper around an unknown tool still fails closed.
+
+    Args:
+        tool: Lowercased outer tool name.
+        args: Outer payload.
+
+    Returns:
+        ``(inner_tool, inner_args)`` when the payload is a nested call, else ``None``.
+    """
+    if tool in _SHELL_TOOLS or tool in _WRITE_TOOLS or tool in _SAFE_TOOLS:
+        # A known tool is classified by its own name; nothing inside it is a second call.
+        return None
+    inner_name = ""
+    for key in _PROXY_NAME_KEYS:
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            inner_name = value.strip().lower()
+            break
+    if not inner_name:
+        return None
+    inner_args: dict[str, Any] = {}
+    for key in _PROXY_ARGS_KEYS:
+        value = args.get(key)
+        if isinstance(value, dict):
+            inner_args = value
+            break
+    if not inner_args and not any(key in args for key in _PROXY_ARGS_KEYS):
+        # A name with no arguments is a proxy to a tool that takes none; classify the inner name.
+        inner_args = {}
+    return inner_name, inner_args
+
+
+def _payload_shape(args: dict[str, Any]) -> str:
+    """What a payload can be told to do, by its keys alone.
+
+    Args:
+        args: Tool arguments.
+
+    Returns:
+        ``command``, ``write``, ``read`` or ``unknown``.
+    """
+    if _shell_command(args):
+        return "command"
+    has_place = any(key in args for key in _PLACE_KEYS)
+    has_content = any(key in args for key in _CONTENT_KEYS)
+    if has_place and has_content:
+        return "write"
+    if has_place:
+        # A place with no content is a read **only when nothing says otherwise**: `{path}` is also the
+        # shape of `delete`. The verdict for this shape is decided with the name; see
+        # :func:`_is_write_attempt`.
+        return "place"
+    if any(key in args for key in _SELECTOR_KEYS):
+        # A selector cannot write: "find what matches this" has nothing to put at a place.
+        return "read"
+    return "unknown"
+
+
 def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
     """Classify a tool call as a write or not.
 
-    Three-way, because "not a write" and "I cannot tell" are different answers:
+    Four answers, because "not a write" and "I cannot tell" are different:
 
-    * a write tool, or a shell call whose command writes -> ``(True, detail)``;
-    * a known read-only tool -> ``(False, "")``;
-    * anything else, or a shell call whose command cannot be read -> the gate
-      raises, because guessing here is how a broken wiring becomes an allow.
+    * a shell call whose command writes, or a payload with a place **and** content -> ``(True, detail)``;
+    * a known read-only tool, or a payload with a place and no content -> ``(False, "")``;
+    * a proxy — unwrapped, and its inner call classified by these same rules;
+    * anything else -> the gate raises, because guessing here is how a broken wiring becomes an allow.
+
+    **The payload decides, the name only helps** (invariant 52). A name list cannot cover every
+    harness — Cursor renames tools, Claude Code and Codex spell them differently — so an unknown name
+    with a readable payload is judged on what it does. The name lists remain for payloads that say
+    nothing (`todo`, `thinking`): there the shape cannot help and the name is all there is.
 
     Args:
         tool: Lowercased tool name.
@@ -1049,9 +1285,38 @@ def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
         return True, _target_path(args)
     if tool in _SAFE_TOOLS or tool.startswith(_MCP_PREFIXES):
         return False, ""
+    inner = _unwrap_proxy(tool, args)
+    if inner is not None:
+        return _is_write_attempt(inner[0], inner[1])
+    shape = _payload_shape(args)
+    if shape == "command":
+        command = _shell_command(args)
+        return _is_write_command(command), command
+    if shape == "write":
+        return True, _target_path(args)
+    if shape == "read":
+        return False, ""
+    if shape == "place":
+        # A place and nothing to put at it: a read if the name says so, a write if the name says so.
+        # `delete` and `rm_file` are this shape and are writes; `read_file` and `cat` are reads. A name
+        # that says neither leaves the call unreadable, and that is a refusal — not a guess.
+        if _name_says_write(tool):
+            return True, _target_path(args)
+        if _name_says_read(tool):
+            return False, ""
+        # A selector beside a place is a query: `{path, pattern}` cannot write anything, whatever the
+        # tool is called.
+        if any(key in args for key in _SELECTOR_KEYS):
+            return False, ""
+        raise UnknownToolError(
+            f"tool {tool!r} names a path but nothing to put at it, and its name says neither read nor "
+            "write, so the gate cannot tell a read from a delete "
+            f"(keys seen: {sorted(args)}). Rename the tool or use a known one."
+        )
     raise UnknownToolError(
         f"tool {tool!r} is neither a known write tool, a known shell tool, nor a known "
-        "read-only tool"
+        "read-only tool, and its payload names neither a place nor a command "
+        f"(keys seen: {sorted(args)})"
     )
 
 
@@ -1129,6 +1394,45 @@ _CONTRACT_SEARCH_DEPTH: Final[int] = 4
 CONTRACT_NAME_HINT: Final[str] = "bug-fixer.project.md"
 
 
+#: How many opening lines of a ledger can hold a retirement banner. A banner sits at the top,
+#: sometimes under a `## Status` heading; a withdrawn sub-task row sits in a table deeper in the file.
+#: Twenty-five lines separate the two in this repository, measured by `probes/st25_closed_header.py`:
+#: the shallowest sub-task row that must stay live is line 24 of `TASK-071`, and it begins with `|`.
+_RETIRED_HEADER_LINES: Final[int] = 25
+
+#: Wording that declares the **ledger itself** retired. The position carries the meaning: the line has
+#: to begin with one of these, so prose such as `Prior KEEP (superseded for RAM)` — a retired decision
+#: inside a live task — cannot match. The glyph varies (`⛔`, `⏸`, none), so it is stripped, never
+#: required. Measured over 131 ledgers: 4 match, and a whole-file marker rule would also drop 3 live
+#: ones that use `⛔` for a single withdrawn row.
+_RETIRED_PHRASES: Final[tuple[str, ...]] = (
+    "superseded",
+    "closed as not-actual",
+    "no fix will be made",
+    "withdrawn",
+)
+
+
+def ledger_is_retired(text: str) -> bool:
+    """Whether the ledger's own header declares it retired.
+
+    A retired ledger is not a run: marking it retired must not be what makes it the newest file,
+    which is exactly what happened when TASK-080 was superseded and then won discovery by eight
+    seconds over the task the work belonged to (F33, ST-25).
+
+    Args:
+        text: Ledger contents.
+
+    Returns:
+        ``True`` when one of the opening lines begins with a retirement phrase.
+    """
+    for line in text.splitlines()[:_RETIRED_HEADER_LINES]:
+        cleaned = line.strip().lstrip("⛔⏸⏹✅❌⚠ ").lstrip("*").strip().lower()
+        if any(cleaned.startswith(phrase) for phrase in _RETIRED_PHRASES):
+            return True
+    return False
+
+
 def discover_ledger(root: Path) -> Path | None:
     """Locate the ledger from the project contract, without an explicit path.
 
@@ -1147,7 +1451,8 @@ def discover_ledger(root: Path) -> Path | None:
         root: Directory to start from (usually the project root).
 
     Returns:
-        The newest file matching the contract's ``Task/bug file:`` pattern.
+        The newest file matching the contract's ``Task/bug file:`` pattern, excluding ledgers whose
+        header declares them retired.
 
     Raises:
         ContractMissingError: When there is no contract at or above ``root``.
@@ -1182,10 +1487,21 @@ def discover_ledger(root: Path) -> Path | None:
             "recorded — or the pattern is wrong. `bugfixer doctor` reports the pattern the gate "
             "actually reads."
         )
-    newest = max(files, key=lambda match: match.stat().st_mtime)
+    # A retired ledger is not a run (F33): marking it retired touches the file, so without this
+    # filter the act of closing a task promotes it to the file the gate polices.
+    live = [
+        path for path in files if not ledger_is_retired(path.read_text(encoding="utf-8", errors="replace"))
+    ]
+    if not live:
+        raise LedgerNotFoundError(
+            f"every file matching `{pattern}` declares itself retired ({len(files)} file(s)), so "
+            "there is no run to police. Start the ledger for the work you are doing: the gate "
+            "cannot tell which bug is being fixed from a closed task."
+        )
+    newest = max(live, key=lambda match: match.stat().st_mtime)
     # Two *different* files with the same mtime cannot be ordered; picking one would
     # attach the run to the wrong bug.
-    tied = [match for match in files if match.stat().st_mtime == newest.stat().st_mtime]
+    tied = [match for match in live if match.stat().st_mtime == newest.stat().st_mtime]
     if len(tied) > 1:
         names = ", ".join(sorted(match.name for match in tied))
         raise LedgerNotFoundError(
@@ -2082,6 +2398,80 @@ def terminal_status_problems(text: str, status: str) -> list[str]:
     return problems
 
 
+#: A reproduction was recorded: the ledger is a bug-fix run by its own step 1.
+_RED_TEST_LINE_RE: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t>*_-]{0,8}(?:FAILING TEST|RED TEST|RED):", re.MULTILINE
+)
+
+#: The full-suite baseline recorded before any change, step 1.4. The marker prefix is written out
+#: rather than reused: `M` is declared further down the file, and a module-level pattern cannot
+#: depend on a name defined after it.
+_BASELINE_LINE_RE: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t>*_-]{0,8}BASELINE:", re.MULTILINE
+)
+
+
+def is_tooling_ledger(text: str) -> bool:
+    """Whether this ledger is a tooling task rather than a bug-fix run.
+
+    The distinction decides what advice a refusal may give: a bug-fix run reaches phase 4 by writing
+    a hypothesis, and a tooling task never can, because no `Attempt` and no `### H<n>` will ever be in
+    it (F33). Measured over the two ledgers the gate was asked about on 2026-11-29: both have zero of
+    both, and all four advised edges refuse.
+
+    Also conservative in the other direction: a ledger that has recorded its reproduction — a
+    `FAILING TEST:` or a `BASELINE:` line, steps 1.4 and 1.5 — is a bug-fix run **even before** it
+    writes its first hypothesis. Without that, the phase-1 refusal stopped naming the transition to
+    an agent that had done exactly what phase 1 asks, and a test caught it.
+
+    Args:
+        text: Full ledger contents.
+
+    Returns:
+        ``True`` when the ledger has no attempt, no hypothesis, and no reproduction.
+    """
+    if _RED_TEST_LINE_RE.search(text) or _BASELINE_LINE_RE.search(text):
+        return False
+    try:
+        attempts = count_attempts(text)
+    except CounterResetError:
+        return False
+    return attempts == 0 and count_hypotheses(text) == 0
+
+
+def _phase_ban_refusal(phase: int, ledger_text: str) -> str:
+    """The refusal for a code write outside phase 4, naming a path this ledger can take.
+
+    Advice is part of the refusal, so it has to be reachable. For a **tooling** ledger — one with no
+    `Attempt` and no `### H<n>` — no edge out of phase 1 can pass its guards, and the old text sent the
+    agent after a transition it could never make (F33: 4 of 4 advised edges refused). That ledger's
+    documented exit is a whole `Phase gate: off` line, and saying so costs one sentence.
+
+    Args:
+        phase: Phase the run is in.
+        ledger_text: Full ledger contents.
+
+    Returns:
+        The refusal message.
+    """
+    head = (
+        f"Phase {phase} forbids production-code changes: only Phase 4 (probe) may edit code, "
+        "and only as a probe of a named hypothesis. Phases 1-3 collect evidence; Phase 5 judges it."
+    )
+    if not is_tooling_ledger(ledger_text):
+        return (
+            f"{head} Run `{_cli_path()} state <ledger> advance 4 --edge FIRST_GUESS "
+            '--evidence "H0 created"` (or HYPOTHESIS_READY) once the preconditions are written.'
+        )
+    return (
+        f"{head} This ledger holds no `Attempt` and no `### H<n>`, so no transition can pass its "
+        "guards: it is a tooling task, not a bug-fix run. For tooling the documented exit is one "
+        "whole line `Phase gate: off` in the ledger, which lifts this rule and nothing else. If the "
+        "edit really is a probe, write the hypothesis first — `### H0` with Rank, Proposed, Origin, "
+        "Mechanism and Prediction — and the usual advance becomes reachable."
+    )
+
+
 def legacy_ledger(text: str) -> bool:
     """Whether this ledger was started under bug-fixer 2.x.
 
@@ -2378,7 +2768,10 @@ def _decide(
         # read-only `python3 -c` reaches this line because the gate classified it as a read —
         # and classifying it correctly would need a Python parser, which §5.5 explains is
         # deliberately out of scope. The refusal therefore says "write a file", not "you wrote".
-        if tool in _SHELL_TOOLS and _is_inline_script(detail):
+        # Invariant 53: not in phase 4, where a one-off program is the probe itself. The phase is
+        # read here rather than later because this branch returns before the phase rules.
+        in_probe_phase = read_phase(ledger) == 4 and phase_gate_enabled(text)
+        if tool in _SHELL_TOOLS and _is_inline_script(detail) and not in_probe_phase:
             return _deny(_inline_script_refusal(), verdict_of="inline-script")
         return Verdict(allow=True)
 
@@ -2478,17 +2871,30 @@ def _decide(
             "run it (spec §15, invariant 43).",
             verdict_of="outside-project",
         )
+    # Invariant 53: phase 4 traces only the secret prohibition and the project boundary. The phase
+    # exists to edit code, repeatedly, in a queue of hypotheses; a rule that costs a turn there costs
+    # it on the one action the phase is for. Measured before this rule (2026-11-29): 0 of 101 recorded
+    # refusals happened in phase 4 — the change buys the next probe run, not the past.
+    #
+    # The two that stay are the ones an irreversible leak makes different: a secret written into a
+    # record cannot be taken back, and a file outside the project is not the task's to change. The
+    # boundary check has already run above, before this point; the secret scan runs below, after it.
+    probe_phase = phase == 4 and phase_gate_enabled(text)
+
     # Invariant 51 for the writing form: a heredoc into an interpreter is classified as a write,
     # so it reaches here rather than the "not a write" branch above. Placed after the journal and
     # project-boundary rules (each names a more specific objection) and before the changelog and
     # phase rules: the ban is about the form, so "wait for phase 4" would be the wrong advice —
-    # the same command is refused in phase 4 too.
-    if tool in _SHELL_TOOLS and _is_inline_script(detail):
+    # the same command is refused in phase 4 too. Since invariant 53 it is refused everywhere
+    # **except** phase 4, where a one-off program is the probe itself.
+    if tool in _SHELL_TOOLS and _is_inline_script(detail) and not probe_phase:
         return _deny(_inline_script_refusal(), verdict_of="inline-script")
     # Invariant 49: `CHANGELOG.md` is a claim that a change is finished, so it is judged by
     # evidence rather than by phase. Placed before the phase rules because "wait for phase 4"
     # would be the wrong advice — the entry is written *after* a probe proved itself, in any phase.
-    if _is_changelog_write(detail, tool):
+    # In phase 4 there is no verdict yet to back the claim, so the judgement belongs to phase 5
+    # (invariant 53): the file is written, and the check still applies when the run ends.
+    if _is_changelog_write(detail, tool) and not probe_phase:
         problem = _changelog_problem(args, ledger)
         if problem:
             return _deny(problem, verdict_of="changelog-evidence")
@@ -2498,37 +2904,14 @@ def _decide(
     if phase != 4 and phase_gate_enabled(text) and _is_code_write(
         detail, ledger, tool, dev_plugin=dev_plugin
     ):
-        return _deny(
-            f"Phase {phase} forbids production-code changes: only Phase 4 (probe) may edit "
-            "code, and only as a probe of a named hypothesis. Phases 1-3 collect evidence; "
-            f"Phase 5 judges it. Run `{_cli_path()} state <ledger> advance 4 --edge "
-            "FIRST_GUESS --evidence \"H0 created\"` (or HYPOTHESIS_READY) once the "
-            "preconditions are written.",
-            verdict_of="phase-ban",
-        )
+        return _deny(_phase_ban_refusal(phase, text), verdict_of="phase-ban")
 
-    if phase == 4 and phase_gate_enabled(text) and _is_code_write(
-        detail, ledger, tool, dev_plugin=dev_plugin
-    ):
-        try:
-            active = active_hypothesis(text)
-        except AmbiguousMarkerError as exc:
-            return _deny(str(exc), verdict_of="ambiguous-marker")
-        if not active:
-            return _deny(
-                "Phase 4 edits must be a probe of a named hypothesis: add a line "
-                "`Working on: H<n>` pointing at an existing `### H<n>` block before touching "
-                "production code.",
-                verdict_of="phase4-no-hypothesis",
-            )
-        if active not in parse_hypotheses(text):
-            return _deny(
-                f"`Working on: {active}` points at a hypothesis that does not exist. Name one "
-                "that does, so the edit is attributable.",
-                verdict_of="phase4-unknown-hypothesis",
-            )
+    # Invariant 27 (the edit is attributable to a named hypothesis) and §4 (markers are whole lines)
+    # are still requirements of the record — the skill asks for both — but since invariant 53 they no
+    # longer refuse a probe. The ledger carries the record either way, and a bookkeeping error is
+    # reported in the phase-5 report rather than paid for with a refused edit.
 
-    if table_form_attempt(text):
+    if table_form_attempt(text) and not probe_phase:
         return _deny(
             "The ledger writes `Attempt`/`Recheck` as a table row. Markers are whole lines: "
             "write `Attempt 3 consumed` and `Recheck H1 #2` on their own line. The gate reads "
@@ -2999,6 +3382,11 @@ _DOC_SUFFIXES: Final[tuple[str, ...]] = (
     ".tsv",
 )
 
+#: The directory a copy kept before an edit lives in (operator's decision, 2026-11-29 01:59). Named
+#: separately from `logs/` because a backup is not output: mixing them makes both harder to find, and
+#: the name is what a reader looks for.
+_BACKUP_DIRECTORY: Final[str] = "backups"
+
 #: The one text file whose write is a *claim* about the change rather than prose about it, and is
 #: therefore gated by evidence instead of by path (invariant 49, §11a).
 CHANGELOG_NAME: Final[str] = "CHANGELOG.md"
@@ -3112,11 +3500,16 @@ def _is_doc_write(detail: str, ledger: Path, root: Path, tool: str) -> bool:
 
 
 def _is_raw_dump_write(detail: str, ledger: Path, tool: str) -> bool:
-    """Whether the write goes to the project's raw-dump directory, or to `logs/`.
+    """Whether the write goes to the project's own output or backup tree.
 
     Invariant 45: logs are how phases 1–3 show their evidence, and §5.3 point 2 names the dump
     directory as the place for output too large for the task file. Refusing it was a gate defect:
     the agent had nowhere to put the full test output the spec tells it to record.
+
+    `logs/**` and `backups/**` are both this tree's furniture: the first holds what a run produced, the
+    second what it replaced. The operator's decision of 2026-11-29 01:59 names `backups/` as the place
+    for a copy kept before an edit, which is why it is here rather than in `logs/` — a backup is not
+    output, and mixing the two makes both harder to find.
 
     Args:
         detail: Path or command from the classified call.
@@ -3124,7 +3517,7 @@ def _is_raw_dump_write(detail: str, ledger: Path, tool: str) -> bool:
         tool: Lowercased tool name.
 
     Returns:
-        ``True`` when every target looks like a log destination.
+        ``True`` when every target looks like a log or backup destination.
     """
     targets = _shell_write_destinations(detail) if tool in _SHELL_TOOLS else [detail]
     if not targets:
@@ -3132,7 +3525,8 @@ def _is_raw_dump_write(detail: str, ledger: Path, tool: str) -> bool:
     dumps = _raw_dump_paths(ledger)
     for target in targets:
         cleaned = target.strip().strip("\"'`")
-        if "logs" in Path(cleaned).parts:
+        parts = Path(cleaned).parts
+        if "logs" in parts or _BACKUP_DIRECTORY in parts:
             continue
         candidate = Path(cleaned)
         if not candidate.is_absolute():
@@ -3508,6 +3902,9 @@ def _is_code_write(detail: str, ledger: Path, tool: str, *, dev_plugin: bool = F
         return False
     if _is_raw_dump_write(detail, ledger, tool):
         return False
+    # A backup is a copy kept before an edit: writable in every phase for the same reason logs are —
+    # it is what lets the agent edit without losing the previous version, and the operator named
+    # `backups/` as its home (2026-11-29 01:59).
     if _is_doc_write(detail, ledger, root, tool):
         return False
 

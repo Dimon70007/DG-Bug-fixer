@@ -138,13 +138,13 @@
       ]
     },
     "12": {
-      "text": "A production edit in phase 4 without `Working on:` → `deny`; two markers → `deny`; `Working on: H9` without `### H9` → `deny`",
+      "text": "A production edit in phase 4 without `Working on:` → `deny`; two markers → `deny`; `Working on: H9` without `### H9` → `deny`. **Since invariant 53 the gate no longer refuses a phase-4 edit for the marker's absence:** the marker is a requirement of the record (§4, invariant 27) reported in the phase-5 report, not a gate on a probe. The `advance` transition still requires it — `FIRST_GUESS` checks for an active hypothesis — so the rule holds where the phase is entered, not on every edit inside it",
       "tests": [
         "fsm::test_first_guess_requires_the_working_on_marker",
         "fsm::test_hypothesis_ready_refuses_two_markers",
         "gate::test_phase4_allows_production_writes_with_an_active_hypothesis",
-        "gate::test_phase4_denies_a_write_without_an_active_hypothesis",
-        "gate::test_phase4_denies_a_write_naming_a_missing_hypothesis",
+        "gate::test_phase4_allows_a_write_without_an_active_hypothesis",
+        "gate::test_phase4_allows_a_write_naming_a_missing_hypothesis",
         "ledger_v3::test_canonical_ledger_has_exactly_one_active_marker",
         "ledger_v3::test_no_marker_is_empty_string",
         "ledger_v3::test_two_markers_are_ambiguous",
@@ -229,12 +229,12 @@
       ]
     },
     "17b": {
-      "text": "The table row `\\| Attempt \\| 3 consumed \\|` → `deny` with a hint to write the marker on its own line",
+      "text": "The table row `\\| Attempt \\| 3 consumed \\|` → `deny` with a hint to write the marker on its own line. **Since invariant 53 that refusal does not fire in phase 4:** the row is still wrong and the phase-5 report says so, but a formatting error cannot stop the code edit that tests a cause",
       "tests": [
         "fsm::test_markers_in_prose_do_not_satisfy_a_guard",
         "fsm::test_clarification_in_prose_does_not_count",
         "fsm::test_phase_gate_off_in_prose_is_not_an_opt_out",
-        "gate::test_phase4_denies_a_table_form_attempt",
+        "gate::test_phase4_allows_a_table_form_attempt",
         "gate::test_attempt_marker_ignores_prose_and_tables",
         "ledger_v3::test_attempt_inside_prose_is_not_a_probe",
         "ledger_v3::test_attempt_in_a_table_row_is_not_a_probe",
@@ -410,7 +410,8 @@
     },
     "30": {
       "text": "A flake: the agent writes `ФАКТ (RED):` / `ФАКТ (GREEN):` after **three** runs (§5a). The gate checks the marker's presence; **the number of repeats is not automated** (§12)",
-      "unautomated": "§12: the gate reads the marker, not how many runs produced it — the count of repetitions is a requirement on the agent"
+      "unautomated": "§12: the gate reads the marker, not how many runs produced it — the count of repetitions is a requirement on the agent",
+      "tests": []
     },
     "31": {
       "text": "**Writing to the task file is allowed in any phase.** The gate does not distinguish a ledger edit from a production edit: the ledger is where the work is recorded (§5.3 point 1). A refusal to write to the task file in any of phases 1–5 is a defect of the gate, not the agent's discipline",
@@ -688,7 +689,9 @@
         "skill::test_no_forbidden_research_or_privilege_instructions",
         "skill::test_the_skill_says_where_run_output_goes_at_the_step_that_produces_it",
         "skill::test_the_prohibitions_keep_the_boundary_rule_and_point_at_the_alternative",
-        "project_boundary_v3::test_a_read_only_stash_subcommand_is_not_a_write"
+        "project_boundary_v3::test_a_read_only_stash_subcommand_is_not_a_write",
+        "measurement_v3::test_the_stand_helper_writes_inside_the_project_and_never_to_a_system_directory",
+        "project_boundary_v3::test_a_write_to_a_system_directory_is_still_refused"
       ]
     },
     "44": {
@@ -700,12 +703,14 @@
       ]
     },
     "45": {
-      "text": "**Writing to the logs is not forbidden in any phase.** The raw data directory from the contract (`Raw dumps:`) and `logs/**` in general are always available: without recording evidence, phases 1–3 have nothing to present. A ban on logs is a defect of the gate, not the agent's discipline",
+      "text": "**Writing to the logs is not forbidden in any phase.** The raw data directory from the contract (`Raw dumps:`) and `logs/**` in general are always available: without recording evidence, phases 1–3 have nothing to present. **`backups/**` is the same tree for the same reason** (operator's decision, 2026-11-29 01:59): a copy kept before an edit is what lets an edit be undone, and it belongs inside the project — the 13 measured `cp … /tmp/x.bak` commands are the habit this replaces. **Nothing is written to a system directory in any phase, for any purpose** — a backup, a log, a stand for a probe. The stand lives in `logs/stands/`: inside the project (this invariant) and outside the tree the probe scans (F17, invariant 26's boundary reasoning). A ban on logs is a defect of the gate, not the agent's discipline",
       "tests": [
         "write_scope_v3::test_a_log_is_writable_in_every_phase",
         "write_scope_v3::test_the_raw_dump_directory_from_the_contract_is_writable",
         "write_scope_v3::test_a_log_write_with_no_readable_target_is_not_a_dump",
-        "project_boundary_v3::test_a_backup_into_a_log_directory_is_not_a_code_edit"
+        "project_boundary_v3::test_a_backup_into_a_log_directory_is_not_a_code_edit",
+        "project_boundary_v3::test_a_backup_into_the_backup_directory_is_not_a_code_edit",
+        "skill::test_the_skill_names_the_backup_directory_and_the_stand_location"
       ]
     },
     "45a": {
@@ -850,6 +855,36 @@
         "skill::test_the_skill_offers_a_reader_before_the_script_route",
         "skill::test_the_tool_table_names_the_read_tools"
       ]
+    },
+    "52": {
+      "text": "**The payload decides, the tool's name only helps.** A call is classified by what it asks for, in this order: **(1)** a nested call — the payload names an inner tool and carries its arguments → the inner call is **unwrapped** and classified by these same rules (a proxy is a wrapper, not a tool; a wrapper around a write is still a write, a wrapper around an unknown tool still fails closed); **(2)** a command key → a shell call, judged by §5.5; **(3)** a place **and** content → a write, judged by the phase and the path; **(4)** a place with no content, or a selector (`pattern`, `query`, `glob_pattern`) → decided by the tool's **name words**: a write verb (`write`, `edit`, `delete`, `remove`, `move`, `chmod`, …) makes it a write and wins over a read verb, a read verb (`read`, `get`, `list`, `search`, `rg`, `grep`, `glob`, `head`, …) makes it a read, a selector beside a place makes it a read; **(5)** none of the above → `deny`. **Why names cannot be the criterion:** a name list has to enumerate every harness and every release — Cursor spells `CallDynamicTool`, Claude Code and Codex spell their own — and a plugin that must be finished before it can work is never finished. Measured in one repository: 22 distinct names, **8 unknown**, **1 330 calls** refused by name alone while the payload was plainly readable. A name list remains for payloads that say nothing (`todo`, `thinking`), where the shape cannot help. **The refusal is preserved where it belongs:** a call whose payload names no place, no command and no selector is `deny` — the gate genuinely cannot tell, and §0 forbids guessing",
+      "tests": [
+        "tool_shape_v3::test_a_call_whose_payload_says_nothing_is_still_refused",
+        "tool_shape_v3::test_a_named_write_tool_that_names_a_path_is_a_write",
+        "tool_shape_v3::test_a_proxy_around_an_unknown_tool_still_fails_closed",
+        "tool_shape_v3::test_a_proxy_read_is_unwrapped_and_allowed",
+        "tool_shape_v3::test_a_proxy_write_is_unwrapped_and_judged_by_the_phase",
+        "tool_shape_v3::test_a_read_under_an_unknown_name_is_allowed",
+        "tool_shape_v3::test_a_write_under_an_unknown_name_is_allowed_where_the_paths_are",
+        "tool_shape_v3::test_a_write_under_an_unknown_name_is_judged_by_the_phase",
+        "tool_shape_v3::test_the_proxy_wrapper_is_not_itself_a_write"
+      ]
+    },
+    "53": {
+      "text": "**In phase 4 the gate traces two things: secrets and the project boundary.** Phase 4 exists to **edit code** repeatedly, so every rule that fires there costs a turn on the one action the phase is for. Therefore, during phase 4 only: the §10 secret refusal (invariant 26) and the invariant 43 boundary refusal apply; **the inline-script form ban (invariant 51), the phase-4 marker rules (invariants 12 and 27), the table-form rule (invariant 17b) and the `CHANGELOG.md` evidence rule (invariant 49) do not refuse** — they are requirements of the record, reported in the phase-5 report, not gates on a probe. The marker and the changelog are still asked for by §4 and §11a; what changes is that their absence cannot stop the edit that tests the cause. **The secret rule keeps its existing scope:** it judges the run's own records (the ledger, its sub-task files, markdown beside the ledger), and the journal refusal (invariant 33) stands as well — a probe may write code, not history. **Why the two stay:** both are irreversible in a way no later phase repairs — a secret written into a record cannot be taken back, and a file outside the project is not the task's to change. A `/tmp` write is refused once and learned; a leaked key is permanent. Everything else is restored the moment the run leaves phase 4: phase 1 refuses the same code edit and the same inline script it refused before. Measured before the change (2026-11-29): **0 of 101** recorded refusals happened in phase 4 — the rule buys the next probe run, not the past",
+      "tests": [
+        "phase4_scope_v3::test_a_secret_is_still_refused_in_phase_4",
+        "phase4_scope_v3::test_a_write_outside_the_project_is_still_refused_in_phase_4",
+        "phase4_scope_v3::test_an_inline_script_is_allowed_in_phase_4",
+        "phase4_scope_v3::test_a_phase_4_edit_without_a_marker_is_allowed",
+        "phase4_scope_v3::test_a_phase_4_edit_naming_a_missing_hypothesis_is_allowed",
+        "phase4_scope_v3::test_a_marker_written_as_a_table_row_is_allowed_in_phase_4",
+        "phase4_scope_v3::test_the_changelog_claim_is_not_judged_in_phase_4",
+        "phase4_scope_v3::test_phase_1_still_refuses_an_inline_script",
+        "phase4_scope_v3::test_phase_1_still_refuses_a_code_edit",
+        "skill::test_the_skill_says_what_still_blocks_in_phase_4",
+        "skill::test_the_inline_script_section_scopes_the_ban_to_phase_one"
+      ]
     }
   },
   "support": {
@@ -906,7 +941,13 @@
         "skill::test_project_targets_map_to_expected_paths",
         "skill::test_personal_targets_go_to_home",
         "skill::test_opencode_global_path_is_config_not_home",
-        "skill::test_readme_documents_every_target"
+        "skill::test_readme_documents_every_target",
+        "deploy_v3::test_a_retired_ledger_is_not_discovered_even_when_it_is_the_newest",
+        "deploy_v3::test_a_withdrawn_row_in_a_live_ledger_does_not_retire_it",
+        "deploy_v3::test_a_retired_ledger_is_stated_rather_than_silently_skipped",
+        "deploy_v3::test_a_tooling_ledger_is_told_about_the_switch_not_an_impossible_advance",
+        "deploy_v3::test_a_bugfix_ledger_still_gets_the_advance_advice",
+        "deploy_v3::test_an_early_bugfix_run_is_never_called_tooling"
       ]
     },
     "DoD-8 (a change is invisible until the window reloads)": {
@@ -943,7 +984,13 @@
         "harness::test_agent_cmd_without_placeholder_is_refused",
         "harness::test_phase_prompt_matches_the_observed_phase",
         "harness::test_probe_prompt_names_the_markers_phase_four_must_write",
-        "harness::test_every_phase_has_a_prompt"
+        "harness::test_every_phase_has_a_prompt",
+        "harness::test_the_transition_is_offered_whatever_the_suite_says",
+        "harness::test_a_run_walks_from_phase_one_to_the_phase_five_verdict",
+        "harness::test_a_closed_edge_is_not_invented",
+        "harness::test_a_pass_that_leaves_the_phase_unchanged_names_the_missing_marker",
+        "harness::test_the_mechanical_pass_cap_is_derived_from_the_attempt_cap",
+        "harness::test_a_same_phase_edge_is_proved_even_though_the_phase_does_not_move"
       ]
     },
     "§0 (fail closed: unclear is not 'no')": {
@@ -997,10 +1044,14 @@
     },
     "§9 (the DONE criteria and terminal statuses)": {
       "tests": [
-        "harness::test_agent_claiming_success_with_a_red_suite_is_blocked",
-        "harness::test_green_suite_ends_done_when_a_results_table_exists",
-        "harness::test_green_suite_without_a_results_table_is_not_done",
-        "skill::test_success_criterion_is_four_parts"
+        "skill::test_success_criterion_is_four_parts",
+        "harness::test_an_agent_claiming_success_with_a_red_suite_is_blocked",
+        "harness::test_a_green_suite_in_phase_one_is_a_transition_not_a_finish",
+        "harness::test_a_green_suite_in_phase_four_does_not_end_a_run",
+        "harness::test_a_confirmed_verdict_beside_a_red_suite_is_refused",
+        "harness::test_a_verdict_without_numbers_is_refused",
+        "harness::test_the_phase_five_verdict_ends_a_run",
+        "harness::test_a_status_done_written_in_phase_one_is_not_success"
       ]
     },
     "skill structure (referenced files exist, frontmatter, README)": {
@@ -1036,7 +1087,7 @@
     },
     "DoD-13 (the invariant matrix is complete in both directions)": {
       "tests": [
-        "invariant_matrix_v3::test_the_matrix_holds_all_fifty_five_invariants",
+        "invariant_matrix_v3::test_the_matrix_holds_every_invariant_in_the_spec",
         "invariant_matrix_v3::test_every_invariant_names_a_test_or_says_why_it_cannot",
         "invariant_matrix_v3::test_an_unautomated_invariant_carries_a_reason",
         "invariant_matrix_v3::test_every_named_test_exists",

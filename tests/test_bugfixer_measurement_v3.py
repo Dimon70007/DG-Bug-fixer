@@ -197,19 +197,23 @@ def test_a_stand_inside_the_plugin_is_refused() -> None:
 
 
 def test_a_stand_inside_the_repository_is_refused_too() -> None:
-    """The plugin is a submodule: the enclosing project is scanned as well."""
-    repository = measurement.repository_root()
-    if repository == measurement.plugin_root():
-        pytest.skip("the plugin is its own repository here; nothing encloses it")
+    """A stand inside the plugin's own source is still refused.
+
+    Since 2026-11-29 the *repository* is allowed — `logs/stands/` is inside it by design — so what is
+    checked here is the plugin tree, which is the tree a probe actually scans.
+    """
     with pytest.raises(measurement.Unmeasurable):
-        measurement.assert_outside(repository / "probes" / "stand")
+        measurement.assert_outside(measurement.plugin_root() / "probes" / "stand")
 
 
 def test_the_stand_helper_creates_a_project_outside_every_scanned_tree() -> None:
     """The documented way to build a stand must satisfy the rule it documents."""
     stand = measurement.make_stand(prefix="st17-test-")
     try:
-        assert not any(root in stand.parents or root == stand for root in measurement.forbidden_roots())
+        assert not any(
+            root in stand.parents or root == stand
+            for root in measurement.stand_forbidden_roots()
+        ), f"the stand {stand} is inside a tree the probe scans"
     finally:
         for leftover in sorted(stand.rglob("*"), reverse=True):
             leftover.unlink() if leftover.is_file() else leftover.rmdir()
@@ -223,6 +227,38 @@ def test_a_temporary_directory_inside_the_plugin_is_not_accepted_as_a_stand(
     monkeypatch.setattr(tempfile, "mkdtemp", lambda **_: str(_SKILL / "logs"))
     with pytest.raises(measurement.Unmeasurable):
         measurement.make_stand()
+
+
+def test_the_stand_helper_writes_inside_the_project_and_never_to_a_system_directory() -> None:
+    """The system temporary directory is not a place this plugin writes, for any reason.
+
+    Operator's decision, 2026-11-29 01:59: *"запрещаю писать в системные каталоги, плагин используется
+    только для записи внутри проекта"*. The helper used `tempfile.mkdtemp()` with no `dir=`, so the one
+    documented way to build a stand produced exactly the write the gate refuses — a probe following the
+    skill was refused by the gate, and the contradiction was in the rules, not in the agent.
+
+    The stand now lives under `logs/`, which invariant 45 opens in every phase and which sits outside
+    the source tree a probe scans. Both halves are asserted: inside the project, outside the plugin.
+    """
+    stand = measurement.make_stand(prefix="st17-inside-")
+    try:
+        text = str(stand)
+        for prefix in ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"):
+            assert not text.startswith(prefix), (
+                f"the stand {stand} is in a system directory; the plugin writes inside the project only"
+            )
+        repository = measurement.repository_root()
+        assert repository == stand or repository in stand.parents, (
+            f"the stand {stand} is outside the project {repository}; a probe's output belongs inside it"
+        )
+        assert not any(
+            root in stand.parents or root == stand
+            for root in measurement.stand_forbidden_roots()
+        ), f"the stand {stand} is inside a tree the probe scans"
+    finally:
+        for leftover in sorted(stand.rglob("*"), reverse=True):
+            leftover.unlink() if leftover.is_file() else leftover.rmdir()
+        stand.rmdir()
 
 
 # --- the probes that carry a decision ---------------------------------------

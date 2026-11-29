@@ -77,9 +77,11 @@ answer: a **positive** one (the marker is in the code and in the list → report
 ignored). Plus a known **range**: a value outside it stops the run instead of being printed — a
 probe that returned `0` where the repository has `7` must fail. Where a second path exists, the
 probe reports **both** numbers and compares them: broken the same way twice is a much smaller set.
-The stand is created by the `make_stand()` helper: a project inside `skills/bug-fixer/` or the
-repository produces defects that do not exist. A number without these checks is not a measurement,
-it is report decoration.
+The stand is created by the `make_stand()` helper, and it lives in **`logs/stands/`** — inside the
+project, because nothing is written outside it, and outside the tree the probe scans, because a probe
+that scans its own output reports its own files as findings. A project built anywhere else measures the
+instrument; a project built in a system directory is the one write that is refused unconditionally.
+A number without these checks is not a measurement, it is report decoration.
 
 ## Invoking the skill in each environment
 
@@ -348,11 +350,16 @@ not the same as clarifying the wording.
 
 Known-red tests are listed explicitly: "it was red before me" without a list is not a baseline.
 
-**Where a run's output goes.** Anything you will read twice — a baseline, a list of failures, a log —
-is written **inside the project**: the `Raw dumps:` directory of the contract, or `logs/`. Both are
+**Where a run's output goes.** Anything you will read twice — a baseline, a list of failures, a log — is
+written **inside the project**: the `Raw dumps:` directory of the contract, or `logs/`. Both are
 writable in every phase. A path outside the project is refused in every phase, including phase 4, and
 the refusal costs the turn the run was for. Comparing two runs means two files in that directory,
 named for the run, not two files in a temporary directory.
+
+**A copy kept before an edit goes in `backups/`** — `backups/<name>.before` at the project root, which
+is writable in every phase for the same reason `logs/` is. A backup is neither output nor code: it is the
+previous version, kept so an edit can be undone. `cp x /tmp/x.bak` is the habit this replaces, and it is
+the one write that is refused whatever the phase.
 
 ## Phase 2 — ROUTE (no code edits)
 
@@ -424,6 +431,22 @@ exists to produce.
 **Both runs write their output into the project** — `logs/` or the `Raw dumps:` directory, writable in
 this phase too. Comparing RED against GREEN means two named files there; a temporary directory outside
 the project is refused, and the turn spent on it is a turn the probe did not get.
+
+**This is the phase where almost nothing blocks.** Two things refuse here and nothing else:
+
+| Refused in phase 4 | Why this one |
+|---|---|
+| a **secret** written into a record | it cannot be taken back (§10) |
+| a write **outside the project** | the file is not the task's to change (§15) |
+
+Everything else is open while you probe: a one-off `python3 -c`, a code edit without a `Working on:`
+line, an `Attempt` written as a table row, a `CHANGELOG.md` entry before the verdict. Those are still
+**wrong** — the marker belongs in the ledger, the table row is invisible to the gate, the changelog is
+a claim only phase 5 can back — and the report says so. They do not cost you the probe.
+
+What that does *not* mean: the record still has to exist. `Working on: H<n>` and the `### F<n>` block
+are how the phase-5 report knows what was probed; a run that keeps none of them reaches phase 5 with
+nothing to judge.
 
 **What each verdict requires:**
 
@@ -745,8 +768,10 @@ the agent.
 
 **Inline scripts are forbidden — unconditionally.** Do not write a program straight into a command:
 neither `python3 -c "…"`, nor `python3 - <<'PY' … PY`, nor `bash -c "…"`. The refusal is issued on
-the **form**, not the content, and in any phase: the gate does not read the program, so "this `-c`
-is safe" is an assertion it cannot check. The refusal is the same in phase 1 and in phase 4.
+the **form**, not the content, and in any phase except phase 4: the gate does not read the program, so
+"this `-c` is safe" is an assertion it cannot check. **In phase 4 — the probe loop — a one-off program
+is the work and the form is allowed**; the record of it is `ФАКТ (RED):`/`ФАКТ (логи):` either way. In
+phase 1 the same command is refused, because there the program is meant to become a durable instrument.
 
 **Reach for a tool, not a program.** A `-c` was written 16 times in the measured sessions, and almost
 every time the agent wanted to *read* something: a field, a count, the first lines of a file. The

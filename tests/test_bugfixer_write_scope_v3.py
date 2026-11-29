@@ -247,7 +247,12 @@ def test_the_changelog_is_allowed_at_the_threshold(gate, project: Path) -> None:
 
 
 def test_the_changelog_needs_a_way_to_verify_the_number(gate, tmp_path: Path) -> None:
-    """Without a coverage command the number is a claim nobody checked (§0)."""
+    """Without a coverage command the number is a claim nobody checked (§0).
+
+    Checked in **phase 5**, which owns the claim: since invariant 53 a `CHANGELOG.md` write in phase 4 is
+    allowed, because a run still probing has no verdict to back the entry and the check belongs to the
+    phase that decides. The rule itself is unchanged — an unverifiable `tested:` is still refused.
+    """
     (tmp_path / "tests").mkdir()
     (tmp_path / "tasks").mkdir()
     (tmp_path / "bug-fixer.project.md").write_text(
@@ -257,7 +262,7 @@ def test_the_changelog_needs_a_way_to_verify_the_number(gate, tmp_path: Path) ->
     ledger.write_text(
         "## Task\nfix\n\n**Verdict.** CONFIRMED — cause.\\n\\nФАКТ (GREEN): pytest -> 12 passed\\n", encoding="utf-8"
     )
-    jrnl.set_phase(ledger, 4)
+    jrnl.set_phase(ledger, 5)
     verdict = gate.decide(ledger=ledger, tool="write", args=_changelog_args("tested: 95%"))
     assert not verdict.allow
     assert "Coverage command" in verdict.reason

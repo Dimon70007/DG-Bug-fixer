@@ -438,12 +438,14 @@ def test_a_denial_records_the_phase_it_happened_in(gate, project: Path) -> None:
 def test_phase_four_and_phase_one_records_differ(gate, project: Path) -> None:
     """Two refusals under different phases must not look identical.
 
-    In phase 4 the refusal is about the missing `Working on:` marker, not about the phase —
-    so both `phase` and `verdict_of` differ between the two records.
+    Before invariant 53 the second refusal here was `phase4-no-hypothesis` — the missing `Working on:`
+    marker. That rule no longer blocks a probe, so the second refusal is now the **project boundary**,
+    which survives in every phase by exception. What the test pins is unchanged: a reader of the journal
+    can tell the two records apart by `phase` and by `verdict_of`.
     """
     gate.decide(ledger=project, tool="write", args={"file_path": "src/service.py"})
     helpers.set_phase(project, 4)
-    gate.decide(ledger=project, tool="write", args={"file_path": "src/service.py"})
+    gate.decide(ledger=project, tool="write", args={"file_path": "/outside-a/service.py", "content": "x"})
     records = _denials(project)
     assert len(records) == 2
     assert records[0]["phase"] == 1

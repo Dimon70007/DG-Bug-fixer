@@ -145,34 +145,42 @@ def test_phase3_denies_production_writes(gate, project: Path) -> None:
     assert "Phase 3" in verdict.reason
 
 
-def test_phase4_denies_a_write_without_an_active_hypothesis(gate, project: Path) -> None:
-    """Invariant 12: an unattributable edit cannot be a probe."""
+def test_phase4_allows_a_write_without_an_active_hypothesis(gate, project: Path) -> None:
+    """Invariant 53: the marker is required by the skill, not enforced by a refusal in phase 4.
+
+    Invariant 27 still asks for `Working on: H<n>`, and §4 still says the record must show what was
+    done. Since 2026-11-29 the gate no longer spends a turn on it: phase 4 exists to probe, and the
+    ledger carries the record either way. The change is the operator's decision, motivated by the
+    measurement that 0 of 101 refusals happened in phase 4 — the cost was all in phase 1 — and by the
+    wish that a probe run should not be blocked by bookkeeping.
+    """
     project.write_text("## Iteration 2\n", encoding="utf-8")
     jrnl.set_phase(project, 4)
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
-    assert not verdict.allow
-    assert "Working on: H" in verdict.reason
+    assert verdict.allow, verdict.reason
 
 
-def test_phase4_denies_a_write_naming_a_missing_hypothesis(gate, project: Path) -> None:
-    """A marker pointing nowhere attributes the edit to nothing."""
+def test_phase4_allows_a_write_naming_a_missing_hypothesis(gate, project: Path) -> None:
+    """A marker pointing nowhere is a bookkeeping error, not a reason to refuse the probe."""
     project.write_text("## Iteration 2\n\nWorking on: H9\n\n### H1 — claim\n", encoding="utf-8")
     jrnl.set_phase(project, 4)
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
-    assert not verdict.allow
-    assert "H9" in verdict.reason
+    assert verdict.allow, verdict.reason
 
 
-def test_phase4_denies_a_table_form_attempt(gate, project: Path) -> None:
-    """Invariant 17b: a marker in a table cell is invisible to the gate."""
+def test_phase4_allows_a_table_form_attempt(gate, project: Path) -> None:
+    """Invariant 17b still says the cell is invisible; the gate reports it, it does not block.
+
+    The entry is wrong and the phase-5 report says so. Refusing the code edit would spend a turn on
+    punctuation in the phase that exists to test a cause.
+    """
     project.write_text(
         "## Iteration 2\n\nWorking on: H1\n\n### H1 — claim\n| Attempt | 3 consumed |\n",
         encoding="utf-8",
     )
     jrnl.set_phase(project, 4)
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
-    assert not verdict.allow
-    assert "own line" in verdict.reason
+    assert verdict.allow, verdict.reason
 
 
 def test_blocked_status_denies_even_test_writes(gate, project: Path) -> None:

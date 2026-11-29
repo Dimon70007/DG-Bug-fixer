@@ -158,10 +158,45 @@ def test_the_sed_expression_is_not_read_as_a_write_target(gate) -> None:
     assert not [target for target in targets if target.startswith("s/")], targets
 
 
+def test_a_backup_into_the_backup_directory_is_not_a_code_edit(
+    gate, project: Path
+) -> None:
+    """`backups/` is where a copy kept before an edit lives — the operator's decision.
+
+    Measured 2026-11-29: 13 of the 44 commands that wrote outside the project were exactly this
+    (`cp SKILL.md /tmp/SKILL.bak`, `cp hooks.json /tmp/hooks-backup-check.json`). A backup is neither
+    output nor code: it is the previous version, kept so an edit can be undone. Refusing it sent the
+    copies to `/tmp`, which the operator has forbidden outright.
+    """
+    (project.parent / "backups").mkdir(exist_ok=True)
+    verdict = _verdict(
+        gate, project, "shell", {"command": "cp src/a.py backups/a.py.before"}
+    )
+    assert verdict.allow, verdict.reason
+
+
+def test_a_write_to_a_system_directory_is_still_refused(gate, project: Path) -> None:
+    """The operator's ban is absolute: nothing is written to `/tmp` for any reason.
+
+    This is the rule the whole change serves. `make_stand()` used to produce exactly this write — a
+    probe following its own skill was refused by its own gate — and the stand now lives in
+    `logs/stands/` inside the project instead. The refusal is not relaxed for backups, stands, logs or
+    anything else.
+    """
+    for target in ("/outside-a/x.bak", "/outside-b/stand/", "/outside-c/run.log"):
+        verdict = _verdict(gate, project, "write", {"file_path": target, "content": "x\n"})
+        assert not verdict.allow, f"{target} was allowed"
+        assert verdict.verdict_of == "outside-project", verdict.reason
+
+
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
         ("cp src/a.py logs/dumps/a.py.before", False),
+        ("cp src/a.py logs/a.py.before", False),
+
+
+
         ("cp src/a.py logs/a.py.before", False),
         ("mv src/a.py src/b.py", True),
         ("cp src/a.py src/b.py", True),

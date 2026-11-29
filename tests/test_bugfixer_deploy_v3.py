@@ -304,6 +304,146 @@ def test_gate_prefers_the_newest_ledger(tmp_path: Path) -> None:
     assert found is not None and found.name == "TASK-2.md"
 
 
+# --- a retired ledger is not a run (F33, ST-25) -----------------------------
+
+
+def _project_with(tmp_path: Path, ledgers: dict[str, str], *, stamp: int = 1_700_000_000) -> Path:
+    """Write a contract and a set of ledgers with increasing mtimes.
+
+    Args:
+        tmp_path: Stand directory.
+        ledgers: File name -> contents, written in insertion order.
+        stamp: First mtime; each later file is one second newer.
+
+    Returns:
+        The project directory.
+    """
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    (tmp_path / "bug-fixer.project.md").write_text(
+        "## Ledger\n\n- Task/bug file: tasks/TASK-*.md\n", encoding="utf-8"
+    )
+    for offset, (name, body) in enumerate(ledgers.items()):
+        path = tasks / name
+        path.write_text(body, encoding="utf-8")
+        os.utime(path, (stamp + offset, stamp + offset))
+    return tmp_path
+
+
+def test_a_retired_ledger_is_not_discovered_even_when_it_is_the_newest(tmp_path: Path) -> None:
+    """Marking a task superseded touches the file; that must not promote it to the gate's ledger.
+
+    F33 in one sentence: retiring TASK-080 made it eight seconds newer than the ledger the work
+    belonged to, so the gate policed a closed task — and refused the CHANGELOG of a live run for
+    the absence of green markers that were in the other file.
+    """
+    project = _project_with(
+        tmp_path,
+        {
+            "TASK-1-live.md": "# TASK-1 — live\n\n## Status\n\nopen\n",
+            "TASK-2-retired.md": "# TASK-2 — retired\n\n⛔ **Superseded 2026-11-29.**\n",
+        },
+    )
+
+    gate = _load("bugfixer_gate_retired1", _SKILL / "hooks" / "bugfixer_gate.py")
+    found = gate.discover_ledger(project)
+    assert found is not None and found.name == "TASK-1-live.md", (
+        "the retired ledger is newer, so picking it would prove the filter is not applied"
+    )
+
+
+def test_a_withdrawn_row_in_a_live_ledger_does_not_retire_it(tmp_path: Path) -> None:
+    """``⛔`` marks a withdrawn sub-task in live tasks far more often than a retirement.
+
+    Measured over 131 ledgers: a whole-file marker rule would have excluded three live ones
+    (`TASK-071`, `TASK-073.1.5`, `TASK-079.2`). The marker only retires a ledger when it stands at
+    the start of a line in the header and the line says the ledger itself is closed.
+    """
+    gate = _load("bugfixer_gate_retired2", _SKILL / "hooks" / "bugfixer_gate.py")
+    live = (
+        "# TASK-3 — live work\n\n## Status\n\nopen\n\n"
+        "| ST-3 | withdraw the idea | ⛔ **withdrawn after research** |\n"
+    )
+    assert gate.ledger_is_retired(live) is False
+
+
+def test_a_retired_ledger_is_stated_rather_than_silently_skipped(tmp_path: Path) -> None:
+    """When every candidate is retired there is no run, and the refusal says so."""
+    project = _project_with(
+        tmp_path, {"TASK-1-done.md": "# TASK-1\n\n⏸ **Superseded** (2026-06-12).\n"}
+    )
+
+    gate = _load("bugfixer_gate_retired3", _SKILL / "hooks" / "bugfixer_gate.py")
+    with pytest.raises(gate.LedgerNotFoundError) as excinfo:
+        gate.discover_ledger(project)
+    assert "retired" in str(excinfo.value)
+
+
+# --- the refusal names a path the ledger can take (ST-25) -------------------
+
+
+TOOLING_LEDGER = "# Tooling task\n\n## Status\n\nNo attempt and no hypothesis here.\n"
+
+BUGFIX_LEDGER = (
+    "# Bug\n\n"
+    "FAILING TEST: pytest tests/x.py -> 1 failed\n"
+    "BASELINE: 10/10\n\n"
+    "### H0 — cache invalidated too early\n\n"
+    "| Field | Value |\n|---|---|\n| Rank | 1 |\n| Proposed | F2 |\n| Origin | description |\n"
+    "| Mechanism | m |\n| Prediction | p |\n\n"
+    "Working on: H0\n"
+)
+
+
+def test_a_tooling_ledger_is_told_about_the_switch_not_an_impossible_advance() -> None:
+    """``advance 4 --edge FIRST_GUESS`` cannot pass the guards of a ledger with no ``### H0``.
+
+    Advice is part of a refusal, so it has to be reachable: F33 measured 4 of 4 advised edges
+    refused for both ledgers the gate was asked about, while `Phase gate: off` — the documented exit
+    for a tooling task — was never mentioned.
+    """
+    gate = _load("bugfixer_gate_advice1", _SKILL / "hooks" / "bugfixer_gate.py")
+    refusal = gate._phase_ban_refusal(1, TOOLING_LEDGER)
+    assert "Phase gate: off" in refusal
+    assert "advance 4" not in refusal
+
+
+def test_a_bugfix_ledger_still_gets_the_advance_advice() -> None:
+    """The reachable path for a bug-fix run is the transition, and it keeps its old wording."""
+    gate = _load("bugfixer_gate_advice2", _SKILL / "hooks" / "bugfixer_gate.py")
+    refusal = gate._phase_ban_refusal(1, BUGFIX_LEDGER)
+    assert "advance 4" in refusal
+    assert "Phase gate: off" not in refusal
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "# Bug\n\n### H0 — a hypothesis, no attempt yet\n\n| Rank | 1 |\n",
+        "# Bug\n\nAttempt 1 consumed\n",
+        "# Bug\n\nFAILING TEST: pytest -> 1 failed\n",
+        "# Bug\n\nBASELINE: 5/5\n",
+    ],
+    ids=[
+        "hypothesis-without-attempt",
+        "attempt-without-hypothesis",
+        "reproduction-without-hypothesis",
+        "baseline-without-hypothesis",
+    ],
+)
+def test_an_early_bugfix_run_is_never_called_tooling(body: str) -> None:
+    """Any one signal is enough, so a run that has started is never sent to the switch.
+
+    The last two matter most: phase 1's job is to write a `FAILING TEST:` line and a `BASELINE:`, so a
+    ledger can legitimately hold those and nothing else. A rule that only looked at attempts and
+    hypotheses sent an agent that had just finished phase 1 to the emergency switch — the suite caught
+    it in `test_the_phase_one_refusal_names_a_command_that_exists`.
+    """
+    gate = _load("bugfixer_gate_advice3", _SKILL / "hooks" / "bugfixer_gate.py")
+    assert gate.is_tooling_ledger(body) is False
+    assert "advance 4" in gate._phase_ban_refusal(1, body)
+
+
 # --- the verifier tells the truth ------------------------------------------
 
 

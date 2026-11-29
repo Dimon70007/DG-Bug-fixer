@@ -596,6 +596,63 @@ def test_the_tool_table_names_the_read_tools() -> None:
         assert tool_name in section, f"the tool table never names {tool_name}"
 
 
+def test_the_skill_says_what_still_blocks_in_phase_4() -> None:
+    """Phase 4 is nearly open, and the skill must say which two things are not.
+
+    Measured before the change (2026-11-29): 0 of 101 refusals happened in phase 4, so the rule exists
+    for the next probe run rather than for the past. What the agent needs from the skill is not the
+    history but the boundary: a probe may write code, run a one-off program and leave the marker out,
+    while a secret and an outside write still stop it. The table is checked as content because that is
+    what a reader acts on — an agent that thinks phase 4 is unrestricted will try an outside write.
+    """
+    text = _skill_text()
+    section = text[text.index("## Phase 4 — PROBE"):text.index("**What each verdict requires:**")]
+    assert "almost nothing blocks" in section, (
+        "the phase-4 section must say that the rule changed, or a reader assumes the old ban"
+    )
+    assert "secret" in section.lower(), "the surviving secret rule must be named there"
+    assert "outside the project" in section, "the surviving boundary rule must be named there"
+    for open_now in ("python3 -c", "Working on:", "CHANGELOG.md"):
+        assert open_now in section, (
+            f"the section must name {open_now!r} among what no longer refuses a probe"
+        )
+
+
+def test_the_inline_script_section_scopes_the_ban_to_phase_one() -> None:
+    """The ban is still a ban, and the one exception has to be where the ban is stated.
+
+    A reader who learns the rule from the inline-script section and not from the phase-4 table must
+    still learn that phase 4 is exempt; otherwise the two sections disagree about the same command.
+    """
+    text = _skill_text()
+    section = text.split("**Inline scripts are forbidden", 1)[1].split(
+        "**Reach for a tool", 1
+    )[0]
+    assert "phase 4" in section.lower(), "the ban must name its phase-4 exception"
+    assert "phase 1" in section.lower(), "and say where it still applies"
+
+
+def test_the_skill_names_the_backup_directory_and_the_stand_location() -> None:
+    """Both answers of 2026-11-29 01:59 have to be where an agent looks for them.
+
+    Measured: 13 of the 44 commands that wrote outside the project were a copy kept before an edit
+    (`cp SKILL.md /tmp/SKILL.bak`), and 8 were a stand for a probe (`mktemp -d`). Both habits came from
+    a skill that offered no in-project alternative, so the alternative is now part of the text — and
+    checked, because a rule that moves back into a distant paragraph is the defect this guards.
+    """
+    text = _skill_text()
+    phase_one = text[text.index("## Phase 1 — BASELINE"):text.index("## Phase 2 — ROUTE")]
+    assert "backups/" in phase_one, (
+        "phase 1 does not name the backup directory where an agent makes a copy before editing"
+    )
+    assert "logs/stands/" in text, (
+        "the skill does not say where a stand lives, so `make_stand()` is the only answer and it is invisible"
+    )
+    assert "system directory is the one write that is refused" in text or (
+        "refused whatever the phase" in text
+    ), "the ban on system directories must be stated where the alternatives are given"
+
+
 def test_a_probe_is_deleted_once_its_finding_has_a_test() -> None:
     """Probes are temporary by design; the skill must say when they stop being needed.
 

@@ -11,8 +11,17 @@ test ids.
     bugfixer_run.py ... --agent command --agent-cmd 'fake-agent {prompt}'
 
 Design note on why the two controls are separate: an agent can write
-``STATUS: DONE`` in prose, so "done" is never read from its output. Only a green
-suite with the Phase-1 RED test still passing ends a run as ``DONE``.
+``STATUS: DONE`` in prose, so "done" is never read from its output.
+
+A run is **five phases**, and success is the phase-5 verdict, not an exit code: a
+green suite is evidence for ``ФАКТ (GREEN):`` and nothing more. A green pass in
+phase 1 means the baseline was captured, which is ``REPRODUCED`` — a transition,
+not a finish. The exit code stays a proof: without it a ``CONFIRMED`` verdict
+contradicts the suite, and the runner refuses to call that ``DONE``.
+
+Two caps, one meaning each: ``A`` (the attempt cap the spec names) is the business
+limit and ends a run ``LIMIT_REACHED``; ``--max-passes`` is a mechanical guard so a
+stalled loop cannot spin forever, and its default is derived from ``A``.
 """
 
 from __future__ import annotations
@@ -26,11 +35,10 @@ import shlex
 import shutil
 import subprocess
 import sys
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final, Sequence
+from typing import Final, Sequence
 
 #: This file lives at <skill>/runner/bugfixer_run.py, so the skill directory is two up.
 SKILL_DIR: Final[Path] = Path(__file__).resolve().parent.parent
@@ -41,6 +49,7 @@ if str(_HOOKS) not in sys.path:
     sys.path.insert(0, str(_HOOKS))
 
 import bugfixer_gate as ledger_readers  # noqa: E402 - path set up above
+import bugfixer_gate_state as phase_fsm  # noqa: E402 - the FSM owns phase and verdict
 
 #: Statuses that end a run without further passes.
 TERMINAL_STATUSES: Final[tuple[str, ...]] = (
@@ -59,6 +68,24 @@ _EDGES_FROM: Final[dict[int, tuple[tuple[str, int], ...]]] = {
     3: (("HYPOTHESIS_READY", 4),),
     4: (("PROVEN", 5), ("NEXT_IN_QUEUE", 4), ("QUEUE_EXHAUSTED", 3), ("DEEPEN_SAME", 3)),
 }
+
+
+#: Passes one fix may mechanically take, as a multiple of the attempt cap ``A``.
+#:
+#: Five phases plus the return edges mean a healthy run costs several passes per code
+#: change, so a pass cap equal to ``A`` would stop a run that is working. The two numbers
+#: keep one meaning each: ``A`` is the business limit the spec names and ends a run
+#: ``LIMIT_REACHED``; this multiplier is only the guard against a loop that never advances.
+PASSES_PER_ATTEMPT: Final[int] = 4
+
+
+def _default_max_passes() -> int:
+    """The mechanical pass cap used when the operator names none.
+
+    Returns:
+        ``A`` multiplied by :data:`PASSES_PER_ATTEMPT`.
+    """
+    return ledger_readers.MAX_ATTEMPTS * PASSES_PER_ATTEMPT
 
 
 #: Commands that must never appear: the agent runs unprivileged, per repo rule 6.2.
@@ -185,6 +212,24 @@ def _ledger_status(ledger: Path) -> str:
         ``BLOCKED``, ``LIMIT_REACHED``, ``DONE``, ``PARTIAL``, or ``RUNNING``.
     """
     return ledger_readers.read_status(ledger.read_text(encoding="utf-8", errors="replace"))
+
+
+def _attempts_now(ledger: Path) -> str:
+    """The attempt count as a printable string, for a message about a different cap.
+
+    A message that says "not the attempt cap" is only useful with the real number
+    beside it; ``-1`` means an unauthorized reset, which is its own problem.
+
+    Args:
+        ledger: Ledger file.
+
+    Returns:
+        The count, or ``"unreadable"`` when a `Counter reset:` line is unauthorized.
+    """
+    try:
+        return str(ledger_readers.count_attempts(ledger.read_text(encoding="utf-8", errors="replace")))
+    except ledger_readers.CounterResetError:
+        return "unreadable"
 
 
 _FAILING_RE: Final[re.Pattern[str]] = re.compile(
@@ -354,11 +399,15 @@ def _agent_env() -> dict[str, str]:
     return dict(os.environ)
 
 
-def _advance(ledger: Path, target: int, evidence: str, *, edge: str | None = None) -> bool:
+def _advance(
+    ledger: Path, target: int, evidence: str, *, edge: str | None = None
+) -> tuple[bool, str]:
     """Ask the FSM to advance, respecting its guards.
 
     The runner never forces a phase: it offers the edge the pass's own evidence
-    would justify and lets the guard decide. A refusal is printed, not swallowed.
+    would justify and lets the guard decide. A refusal is printed, not swallowed —
+    the guard's message names the marker the agent failed to write, which is the
+    only actionable thing in a stalled pass.
 
     Args:
         ledger: Ledger file.
@@ -367,7 +416,9 @@ def _advance(ledger: Path, target: int, evidence: str, *, edge: str | None = Non
         edge: Edge name; required when the phase pair has two meanings (``4→3``).
 
     Returns:
-        ``True`` when the transition succeeded.
+        ``(True, "")`` when the transition succeeded, else ``(False, reason)``. The
+        reason is returned rather than printed: the caller prints it only when no edge
+        out of the phase was proved, so a refusal printed beside a success is noise.
     """
     argv = [
         sys.executable,
@@ -387,17 +438,28 @@ def _advance(ledger: Path, target: int, evidence: str, *, edge: str | None = Non
         check=False,
     )
     if result.returncode != 0:
-        print(f"bugfixer-run: transition refused: {result.stderr.strip()}", file=sys.stderr)
-        return False
-    return True
+        reason = result.stderr.strip() or result.stdout.strip() or "refused without a reason"
+        return False, reason
+    return True, ""
 
 
-def _offer_transition(ledger: Path, phase: int, pass_index: int) -> int:
+def _offer_transition(
+    ledger: Path, phase: int, pass_index: int
+) -> tuple[int, str | None, list[tuple[str, str]]]:
     """Offer every edge out of ``phase``; the first whose guard agrees wins.
 
     Ordering matters for the pair with two meanings: at ``4→3`` the refuted case is
     offered before the partial one, and the guard's own verdict check rejects the
     wrong one rather than the runner guessing.
+
+    Called after **every** pass, whatever the suite said. A green suite in phase 1
+    means the baseline was captured — that is ``REPRODUCED``, a transition, not a
+    finish. Offering only after a red pass was the three-phase inheritance that made
+    the automaton unreachable.
+
+    A proved edge is not the same as a phase change: ``NEXT_IN_QUEUE`` is ``4→4``, and
+    a caller that judged progress by the phase alone would report "nothing was proved"
+    for the one edge that moves the queue. That is why the edge name is returned.
 
     Args:
         ledger: Ledger file.
@@ -405,21 +467,71 @@ def _offer_transition(ledger: Path, phase: int, pass_index: int) -> int:
         pass_index: Pass number, for the evidence line.
 
     Returns:
-        The phase reached, or ``phase`` when no guard agreed.
+        ``(phase reached, edge name or ``None``, refusals)``.
     """
+    refused: list[tuple[str, str]] = []
     for edge_name, target in _EDGES_FROM.get(phase, ()):
         evidence = f"pass {pass_index}: {edge_name} offered by the orchestrator"
-        if _advance(ledger, target, evidence, edge=edge_name):
-            return target
-    return phase
+        ok, reason = _advance(ledger, target, evidence, edge=edge_name)
+        if ok:
+            return target, edge_name, refused
+        refused.append((edge_name, reason))
+    return phase, None, refused
+
+
+def _completion(ledger: Path, test_exit: int | None) -> tuple[bool, str]:
+    """Whether the run has reached the phase-5 verdict, and why not when it has not.
+
+    Success is the verdict, not the exit code. A green suite is evidence for
+    ``ФАКТ (GREEN):``; the run ends when phase 5 says ``CONFIRMED`` and the report is
+    there. The exit code is still a **proof**: a ``CONFIRMED`` verdict beside a red
+    suite is a contradiction, and the runner is the only party that saw both.
+
+    Args:
+        ledger: Ledger file.
+        test_exit: Exit code of the suite in the pass just finished, or ``None`` when
+            no pass ran in this process (a resumed or already-finished run) — then
+            only the ledger's own evidence is checked, and it is named as unchecked.
+
+    Returns:
+        ``(True, what holds)`` or ``(False, the first thing missing)``.
+    """
+    text = ledger.read_text(encoding="utf-8", errors="replace")
+    phase = _current_phase(ledger)
+    if phase != 5:
+        return False, (
+            f"phase {phase}, not 5: a run ends at the phase-5 verdict, so a green suite "
+            "is evidence for `ФАКТ (GREEN):`, not a finish"
+        )
+    verdict = phase_fsm.verdict_of_last_probe(text)
+    if verdict != "CONFIRMED":
+        return False, (
+            f"phase 5 but the last probe is {verdict or 'unjudged'}, and only `CONFIRMED` "
+            "can end a run"
+        )
+    problems = ledger_readers.terminal_status_problems(text, "DONE")
+    if problems:
+        return False, problems[0]
+    if not _has_results_table(ledger):
+        return False, (
+            "no results table with the `До`, `После`, `Порог`, `Вывод` columns: the "
+            "verdict has no numbers behind it"
+        )
+    if test_exit is not None and test_exit != 0:
+        return False, (
+            f"the last suite exited {test_exit}: a CONFIRMED verdict the suite contradicts "
+            "is not a fix"
+        )
+    suite = "a green suite" if test_exit == 0 else "no suite run in this pass"
+    return True, f"phase 5, CONFIRMED, {suite} and a report"
 
 
 def _has_results_table(ledger: Path) -> bool:
     """Whether the ledger's most recent probe carries a §11 results table.
 
-    Runner-side success is stricter than "the suite is green": a green suite with no
-    before/after numbers is the case the gate refuses at ``PROVEN``, and a runner that
-    accepted it would report a fix nobody can check.
+    The columns are the contract, so the check is the FSM's own: a second copy would
+    drift from the reader the ``PROVEN`` guard uses, and then the runner and the guard
+    would disagree about whether a verdict has numbers behind it.
 
     Args:
         ledger: Ledger file.
@@ -427,16 +539,8 @@ def _has_results_table(ledger: Path) -> bool:
     Returns:
         ``True`` when the current probe record has the required columns.
     """
-    text = ledger.read_text(encoding="utf-8", errors="replace")
-    probes = [record for record in ledger_readers.parse_records(text) if record.kind == "probe"]
-    if not probes:
-        return False
-    body = probes[-1].body
-    for row in re.findall(r"^\|.*\|[ \t]*$", body, re.MULTILINE):
-        normalized = row.lower()
-        if all(column in normalized for column in ("до", "после", "порог", "вывод")):
-            return True
-    return False
+    probe = phase_fsm.last_probe(ledger.read_text(encoding="utf-8", errors="replace"))
+    return probe is not None and phase_fsm.results_table_present(probe.body)
 
 
 def _append_finding(ledger: Path, result: PassResult) -> None:
@@ -589,7 +693,11 @@ def run(plan: Plan, *, dry_run: bool, resume: bool) -> int:
         print(f"ledger:      {plan.ledger}")
         print(f"test command: {plan.test_cmd}")
         print(f"agent:       {plan.agent}")
-        print(f"max passes:  {plan.max_passes}")
+        print(f"max passes:  {plan.max_passes}  (mechanical guard)")
+        print(
+            f"attempt cap: {ledger_readers.MAX_ATTEMPTS}  (A — the business limit, "
+            f"LIMIT_REACHED; passes allowed per attempt: {PASSES_PER_ATTEMPT})"
+        )
         print(f"run dir:     {plan.run_dir}")
         print(f"phase now:   {_current_phase(plan.ledger)}")
         print(f"status now:  {_ledger_status(plan.ledger)}")
@@ -609,13 +717,21 @@ def run(plan: Plan, *, dry_run: bool, resume: bool) -> int:
             print(f"==> pass {index}: already recorded, skipping")
             saved = json.loads((artifact / "result.json").read_text(encoding="utf-8"))
             previous_failing = saved.get("failing")
-            if saved.get("test_exit") == 0:
-                done = True
+            done, _ = _completion(plan.ledger, saved.get("test_exit"))
+            if done:
                 break
             continue
 
         status = _ledger_status(plan.ledger)
         if status in TERMINAL_STATUSES:
+            # A `STATUS: DONE` the agent wrote is prose until the phase-5 verdict agrees with it.
+            # Reading the status as the decider is the defect this change removes; here it is only
+            # a stop signal, and `DONE` still has to be earned.
+            if status == "DONE":
+                done, why_not = _completion(plan.ledger, None)
+                if not done:
+                    print(f"==> ledger says DONE but {why_not}; stopping without success")
+                    break
             print(f"==> ledger already {status}; stopping")
             done = status == "DONE"
             break
@@ -660,8 +776,8 @@ def run(plan: Plan, *, dry_run: bool, resume: bool) -> int:
         _append_finding(plan.ledger, result)
         ledger_before = plan.ledger.read_text(encoding="utf-8", errors="replace")
 
-        # `A` is the cap the spec actually names. Reaching it is a terminal status,
-        # not a reason to keep passing: the attempt limit exists so the loop ends.
+        # `A` is the cap the spec actually names, so it is checked first and ends the run
+        # with the status the spec gives it. `--max-passes` is the mechanical guard below.
         try:
             attempts = ledger_readers.count_attempts(ledger_after)
         except ledger_readers.CounterResetError as exc:
@@ -669,35 +785,58 @@ def run(plan: Plan, *, dry_run: bool, resume: bool) -> int:
             _write_status(plan.ledger, "BLOCKED")
             break
         if attempts >= ledger_readers.MAX_ATTEMPTS:
-            print(f"==> pass {index}: attempt cap reached ({attempts}) — LIMIT_REACHED")
+            print(f"==> pass {index}: attempt cap reached ({attempts} of {ledger_readers.MAX_ATTEMPTS}) — LIMIT_REACHED")
             _write_status(plan.ledger, "LIMIT_REACHED")
             break
 
-        if test_exit == 0:
-            if not _has_results_table(plan.ledger):
-                print(
-                    f"==> pass {index}: suite green but no results table — the fix is "
-                    "unverifiable, so this is not DONE"
-                )
-                _write_status(plan.ledger, "BLOCKED")
-                break
-            print(f"==> pass {index}: suite green with a results table — DONE")
+        # Success is the phase-5 verdict, never the exit code. A green suite is evidence
+        # for `ФАКТ (GREEN):`; in phase 1 it means the baseline was captured, which is a
+        # transition, not a finish.
+        done, why_not = _completion(plan.ledger, test_exit)
+        if done:
+            print(f"==> pass {index}: {why_not} — DONE")
             _write_status(plan.ledger, "DONE")
-            done = True
             break
 
+        # Offer the edges out of this phase after every pass, green or not: each guard
+        # decides on the ledger's own evidence, and the runner never forces a transition.
+        phase_after, edge_taken, refused = _offer_transition(plan.ledger, phase, index)
+        if edge_taken is not None:
+            moved = f", phase {phase} -> {phase_after}" if phase_after != phase else ""
+            print(f"==> pass {index}: {edge_taken} proved{moved}")
+            previous_failing = None
+            continue
+
+        if refused:
+            print(
+                f"==> pass {index}: no edge out of phase {phase} was proved, so the phase did "
+                "not move. Each refusal names the marker the guard reads:"
+            )
+            for edge_name, reason in refused:
+                # Every line, not the first: the guard's message is a paragraph, and the marker
+                # it wants is usually named a sentence in. Truncating it printed "cannot enter
+                # Phase 2: …" and dropped the `FAILING TEST:` the agent has to write.
+                body = (reason or "refused without a reason").strip().splitlines()
+                print(f"    {edge_name}:")
+                for line in body:
+                    print(f"      {line}")
+
         if previous_failing is not None and failing == previous_failing and not result.changed:
-            print(f"==> pass {index}: same failures and no ledger change — no progress, stopping")
+            print(
+                f"==> pass {index}: same failures, no ledger change and no transition — "
+                "no progress, stopping"
+            )
             _write_status(plan.ledger, "BLOCKED")
             break
         previous_failing = failing
 
-        # Offer the edges out of this phase; each guard decides on the ledger's own
-        # evidence. The runner never forces a transition.
-        _offer_transition(plan.ledger, phase, index)
-
     else:
-        print(f"==> cap reached ({plan.max_passes} passes) without a green suite")
+        print(
+            f"==> mechanical pass cap reached ({plan.max_passes} passes) with the run still in "
+            f"phase {_current_phase(plan.ledger)}. This is not the attempt cap: `A` counts code "
+            f"changes and stands at {_attempts_now(plan.ledger)} of {ledger_readers.MAX_ATTEMPTS}. "
+            "Raise --max-passes to keep going, or stop and read the refusals above."
+        )
         _write_status(plan.ledger, "BLOCKED")
 
     print(f"==> run directory: {plan.run_dir}")
@@ -714,7 +853,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--test-cmd", required=True, help="full-suite command; its exit code decides")
     parser.add_argument("--agent", choices=("cursor", "command"), default="cursor")
     parser.add_argument("--agent-cmd", default="", help="template for --agent command; must contain {prompt}")
-    parser.add_argument("--max-passes", type=int, default=5)
+    parser.add_argument(
+        "--max-passes",
+        type=int,
+        default=_default_max_passes(),
+        help="mechanical pass cap (default: A times PASSES_PER_ATTEMPT); `A` remains the "
+        "business limit and ends a run LIMIT_REACHED",
+    )
     parser.add_argument("--pass-timeout", type=int, default=_DEFAULT_PASS_TIMEOUT_SEC)
     parser.add_argument("--run-dir", default="")
     parser.add_argument(

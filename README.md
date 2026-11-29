@@ -585,17 +585,23 @@ It runs the agent headlessly, phase by phase, and stops on evidence **the agent 
 
 | Condition | Result |
 |---|---|
-| the suite exits `0` | `DONE` |
-| `--max-passes` reached | `BLOCKED`, never `DONE` |
-| the same failing test set twice with no ledger change | `BLOCKED` — no progress |
+| phase 5 reached, last probe `CONFIRMED`, report + results table, suite green | `DONE` |
+| a green suite anywhere else | a transition, not a finish — a green pass in phase 1 is `REPRODUCED` |
+| `CONFIRMED` beside a red suite | refused — the verdict contradicts the only party that saw both |
+| `A = 10` attempts | `LIMIT_REACHED` — the business limit |
+| `--max-passes` reached (default `A × 4`) | `BLOCKED` — the mechanical guard, named apart from `A` |
+| the same failing test set twice with no ledger change and no transition | `BLOCKED` — no progress |
 | ledger already `DONE`/`BLOCKED` | stop |
 
-The agent's own "all tests pass" is ignored. A run whose suite is red ends `BLOCKED` even if the
+A transition is offered after **every** pass, green or red: the guard reads the ledger's own
+evidence and decides, so the phase moves whenever the markers justify it, and a pass that leaves
+the phase where it was prints the refusal that names the missing marker.
+
+The agent's own "all tests pass" is ignored. A run whose suite is red never ends `DONE` even if the
 agent wrote `STATUS: DONE` — that is asserted in `tests/test_bugfixer_harness.py`, because it is
-the single most common failure mode of autonomous agents. A green suite **without** a results
-table is also `BLOCKED`: a fix whose effect was never measured is the case `PROVEN` refuses, and
-reporting it as done would claim success for a change nobody can check. `A = 10` ends the run
-with `LIMIT_REACHED`.
+the single most common failure mode of autonomous agents. Success is the phase-5 verdict, not an
+exit code: a green suite is evidence for `ФАКТ (GREEN):`, and a `CONFIRMED` verdict with no
+before/after table is the case `PROVEN` refuses to call a fix.
 
 Artifacts per run: `logs/bugfixer-run-<stamp>/pass-NN/{prompt,agent.log,tests.log,result.json}`,
 plus one `F<n>` block per pass appended to the ledger. That block carries `Kind | research` and

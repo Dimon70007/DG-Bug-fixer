@@ -52,15 +52,20 @@ def _suite() -> dict[str, str]:
     return found
 
 
-def test_the_matrix_holds_all_fifty_five_invariants() -> None:
-    """§13 has 55 entries: 1–51 plus 17a, 17b and 27a–27c.
+def test_the_matrix_holds_every_invariant_in_the_spec() -> None:
+    """§13 has 59 entries: 1–53 plus 17a, 17b, 27a–27c and 45a.
 
-    The count is asserted rather than derived so that a spec edit which adds, drops or
-    renumbers an invariant forces this file to be revisited.
+    The set is asserted rather than derived so that a spec edit which adds, drops or renumbers an
+    invariant forces this file to be revisited. Invariant 52 arrived on 2026-11-29 (TASK-086 ST-20):
+    the gate classifies a call by its payload, not by the tool's name. Invariant 53 arrived the same
+    night (ST-21): phase 4 traces only secrets and the project boundary.
+
+    Read from §13 itself, not from memory: an invented id (`45b`) was in this set for one run, and the
+    assertion caught it.
     """
     invariants = _matrix()["invariants"]
     assert isinstance(invariants, dict)
-    expected = {str(n) for n in range(1, 52)} | {"17a", "17b", "27a", "27b", "27c", "45a"}
+    expected = {str(n) for n in range(1, 54)} | {"17a", "17b", "27a", "27b", "27c", "45a"}
     assert set(invariants) == expected, (
         f"the matrix and §13 disagree: missing {sorted(expected - set(invariants))}, "
         f"extra {sorted(set(invariants) - expected)}"

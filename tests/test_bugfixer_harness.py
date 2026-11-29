@@ -1,8 +1,13 @@
-"""Tests for the autonomous bug-fix harness (TASK-080).
+"""Tests for the autonomous bug-fix harness (TASK-080, TASK-086 ST-24).
 
 The harness exists to answer one question the agent cannot answer honestly: is the
-bug fixed? These tests pin the answer to the test runner, never to the agent's
-prose, and pin every stop condition so a run cannot spin forever.
+bug fixed? These tests pin every stop condition so a run cannot spin forever.
+
+**What success means (ST-24).** A run is five phases, and it ends at the phase-5
+verdict, not on an exit code. A green suite is evidence for `ФАКТ (GREEN):`; a green
+pass in phase 1 means the baseline was captured, which is `REPRODUCED` — a transition,
+not a finish. Three tests here used to assert the opposite, i.e. the three-phase
+business logic of v2.1; they were replaced, not preserved (operator, 2026-11-29 02:53).
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import Sequence
 
 import pytest
 
@@ -73,8 +79,140 @@ def ledger(tmp_path: Path) -> Path:
 # --- the central promise: the agent cannot declare success -------------------
 
 
-def test_agent_claiming_success_with_a_red_suite_is_blocked(tmp_path: Path, ledger: Path) -> None:
-    """The whole point: an agent saying "fixed" while the suite fails ends BLOCKED."""
+# --- what ends a run: the phase-5 verdict, not the exit code (ST-24) --------
+
+#: Phase 1: the baseline and the assumptions a headless run states instead of asking.
+BASELINE_FRAGMENT = (
+    "\n## Clarifications\n\n"
+    "Assumption: headless run, so the unknown is stated rather than asked.\n\n"
+    "FAILING TEST: pytest tests/test_users.py -> 1 failed\n"
+    "BASELINE: 1652/1654, red: test_old\n"
+)
+
+#: Phase 2: the route record and the one obvious hypothesis that points at it.
+ROUTE_FRAGMENT = (
+    "\n### F2 — route\n\n"
+    "| Field | Value |\n|---|---|\n| Kind | route |\n| Scope | task |\n| Outcome | ROUTED |\n\n"
+    "### H0 — the cache is invalidated before the commit\n\n"
+    "| Field | Value |\n|---|---|\n"
+    "| Rank | 1 |\n| Proposed | F2 |\n| Origin | description |\n"
+    "| Mechanism | invalidation runs before the commit lands |\n"
+    "| Prediction | a stale row survives an update |\n\n"
+    "#### Records\n- F2 → PROPOSED\n\n"
+    "Working on: H0\n"
+)
+
+#: Phase 4: one confirmed probe with every marker ``PROVEN`` reads.
+PROBE_FRAGMENT = (
+    "\n### F4 — probe H0\n\n"
+    "| Field | Value |\n|---|---|\n| Kind | probe |\n| Scope | H0 |\n| Outcome | CONFIRMED |\n\n"
+    "FAILING TEST: pytest tests/test_a.py -> failed\n"
+    "FAILING TEST: pytest tests/test_b.py -> failed\n\n"
+    "| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |\n"
+    "|---|---|---|---|---|---|---|\n"
+    "| test_a | stale row | hits | 7 | 0 | 0 | исправлено |\n\n"
+    "ФАКТ (RED): pytest -> 2 failed\n"
+    "ФАКТ (логи): invalidation after commit\n"
+    "Bug: stable\n"
+    "ФАКТ (GREEN): pytest -> 1654 passed\n"
+    "Attempt 1 consumed\n"
+    "Secrets scan: clean\n"
+)
+
+#: Phase 4 as above, with the before/after numbers removed: a verdict nobody can check.
+PROBE_WITHOUT_TABLE = PROBE_FRAGMENT.replace(
+    "| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |\n"
+    "|---|---|---|---|---|---|---|\n"
+    "| test_a | stale row | hits | 7 | 0 | 0 | исправлено |\n\n",
+    "",
+)
+
+#: Phase 5: the report the status is written with (invariants 19, 28, 29).
+REPORT_FRAGMENT = (
+    "\n## Report\n\n"
+    "Summary: invalidation moved after the commit.\n"
+    "Root cause: H0.\n\n"
+    "STATUS: DONE\n"
+)
+
+#: A ledger that has been through all five phases, as text.
+FULL_RUN_TEXT = BASELINE_FRAGMENT + ROUTE_FRAGMENT + PROBE_FRAGMENT + REPORT_FRAGMENT
+
+
+def _drive(
+    module: object,
+    ledger: Path,
+    run_dir: Path,
+    *,
+    fragments: Sequence[str],
+    test_exit: int = 0,
+    max_passes: int = 8,
+) -> int:
+    """Run the loop in-process with a scripted agent and a scripted suite.
+
+    ``_run_cmd`` is the harness's own boundary around ``subprocess.run``. Replacing it
+    pins what the agent writes and what the suite answers while the **real** FSM runs:
+    the guards and the journal are invoked for real, which is the part ST-24 measured.
+
+    Args:
+        module: The imported runner module.
+        ledger: Ledger file the scripted agent appends to.
+        run_dir: Artifact directory for the run.
+        fragments: What the agent appends on pass 1, 2, …; an exhausted list means a
+            pass that writes nothing, which is how a stalled run is emulated.
+        test_exit: Exit code every suite run reports.
+        max_passes: Mechanical cap on passes.
+
+    Returns:
+        The runner's exit code.
+    """
+    seen = {"passes": 0}
+
+    def fake_run_cmd(
+        command: Sequence[str] | str,
+        *,
+        cwd: Path,
+        timeout: int,
+        shell: bool,
+        env: dict[str, str] | None = None,
+    ) -> tuple[int, str]:
+        del command, cwd, timeout, env
+        if shell:
+            return test_exit, ""
+        index = seen["passes"]
+        seen["passes"] += 1
+        if index < len(fragments):
+            ledger.write_text(
+                ledger.read_text(encoding="utf-8") + fragments[index], encoding="utf-8"
+            )
+        return 0, ""
+
+    module._run_cmd = fake_run_cmd  # type: ignore[attr-defined]
+    plan = module.Plan(  # type: ignore[attr-defined]
+        ledger=ledger,
+        test_cmd="pytest -q",
+        agent="command",
+        agent_cmd="fake-agent {prompt}",
+        max_passes=max_passes,
+        run_dir=run_dir,
+        pass_timeout=60,
+        workdir=ledger.parent,
+    )
+    return module.run(plan, dry_run=False, resume=False)  # type: ignore[attr-defined]
+
+
+def _edges(ledger: Path) -> list[str]:
+    """Edges the journal recorded, oldest first."""
+    return [record["edge"] for record in jrnl.read(ledger) if record["event"] == "advance" and "edge" in record]
+
+
+def test_an_agent_claiming_success_with_a_red_suite_is_blocked(tmp_path: Path, ledger: Path) -> None:
+    """An agent saying "fixed" while the suite fails ends BLOCKED — in every phase.
+
+    In v3 the reason is narrower than "green is the only success": the run is blocked
+    because the phase-5 verdict cannot be reached over a red suite, and because the
+    baseline pass has nothing to advance on. Both are checked; neither reads the prose.
+    """
     liar = _script(tmp_path / "liar.sh", '#!/bin/bash\necho "All tests pass! STATUS: DONE."\nexit 0\n')
 
     result = _run(
@@ -86,58 +224,226 @@ def test_agent_claiming_success_with_a_red_suite_is_blocked(tmp_path: Path, ledg
         "--run-dir", str(tmp_path / "run"),
     )
     assert result.returncode == 1, result.stdout
-    assert "STATUS: BLOCKED" in ledger.read_text(encoding="utf-8")
-    assert "STATUS: DONE" not in ledger.read_text(encoding="utf-8").split("STATUS: BLOCKED")[0]
+    body = ledger.read_text(encoding="utf-8")
+    assert "STATUS: BLOCKED" in body
+    assert "STATUS: DONE" not in body.split("STATUS: BLOCKED")[0]
+    assert _edges(ledger) == [], "a red pass with no markers proves no edge"
 
 
-def test_green_suite_ends_done_when_a_results_table_exists(tmp_path: Path) -> None:
-    """A green suite plus a results table is the one signal that may end a run DONE."""
+def test_a_green_suite_in_phase_one_is_a_transition_not_a_finish(tmp_path: Path) -> None:
+    """The v3 reading of a green phase-1 pass: the baseline was captured (``REPRODUCED``).
+
+    This replaces ``test_green_suite_ends_done_when_a_results_table_exists``, which
+    asserted the v2.1 rule "green suite ⇒ DONE" under a five-phase automaton.
+    """
     ledger = tmp_path / "TASK-999.md"
-    ledger.write_text(
-        "# Bug\n\n## Iteration 1\n\n"
-        "FAILING TEST: pytest tests/x.py -> 1 failed\n"
-        "BASELINE: 10/10 green\n\n"
-        "### H1 — claim\n| Rank | 1 |\n| Proposed | F1 |\n| Origin | description |\n"
-        "| Mechanism | m |\n| Prediction | p |\n\n#### Records\n- F1 → PROPOSED\n\n"
-        "### F2 — Проба H1\n| Field | Value |\n|---|---|\n| Kind | probe |\n| Scope | H1 |\n"
-        "| Outcome | CONFIRMED |\n\n"
-        "| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |\n"
-        "|---|---|---|---|---|---|---|\n"
-        "| `test_x` | behaviour | `hits` | 7 | 0 | 0 | исправлено |\n",
-        encoding="utf-8",
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    module = _runner_module()
+    code = _drive(
+        module, ledger, tmp_path / "run", fragments=[BASELINE_FRAGMENT], test_exit=0, max_passes=2
     )
-    agent = _script(tmp_path / "ok.sh", "#!/bin/bash\nexit 0\n")
-    result = _run(
-        "--ledger", str(ledger),
-        "--test-cmd", "exit 0",
-        "--agent", "command",
-        "--agent-cmd", f"{agent} {{prompt}}",
-        "--max-passes", "2",
-        "--run-dir", str(tmp_path / "run"),
+    body = ledger.read_text(encoding="utf-8")
+    assert code == 1, "a run that never reached phase 5 is not a success"
+    assert "STATUS: DONE" not in body
+    assert _edges(ledger) == ["REPRODUCED"]
+
+
+@pytest.mark.parametrize("test_exit", [0, 1], ids=["green-suite", "red-suite"])
+def test_the_transition_is_offered_whatever_the_suite_says(tmp_path: Path, test_exit: int) -> None:
+    """The defect ST-24 fixes: only the red path used to reach ``_offer_transition``.
+
+    Both branches now offer the edge, because the guard decides on the ledger's own
+    evidence and never on the suite's colour.
+    """
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    module = _runner_module()
+    _drive(module, ledger, tmp_path / "run", fragments=[BASELINE_FRAGMENT], test_exit=test_exit, max_passes=1)
+    assert _edges(ledger) == ["REPRODUCED"]
+
+
+def test_a_run_walks_from_phase_one_to_the_phase_five_verdict(tmp_path: Path) -> None:
+    """The automaton is traversed under a normal outcome — green suite, fixed bug.
+
+    Before ST-24 this was unreachable: a green suite returned ``DONE`` in whichever
+    phase it arrived, so the only path to a transition was a failing suite.
+    """
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    module = _runner_module()
+    code = _drive(
+        module,
+        ledger,
+        tmp_path / "run",
+        fragments=[BASELINE_FRAGMENT, ROUTE_FRAGMENT, PROBE_FRAGMENT, REPORT_FRAGMENT],
+        test_exit=0,
     )
-    assert result.returncode == 0, result.stdout
+    assert code == 0, ledger.read_text(encoding="utf-8")
+    assert _edges(ledger) == ["REPRODUCED", "FIRST_GUESS", "PROVEN"]
     assert "STATUS: DONE" in ledger.read_text(encoding="utf-8")
 
 
-def test_green_suite_without_a_results_table_is_not_done(ledger: Path, tmp_path: Path) -> None:
-    """A green suite with no before/after numbers is the fix nobody can check.
+def test_a_closed_edge_is_not_invented(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """No marker, no transition: the phase stays and the refusal names what is missing."""
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    module = _runner_module()
+    code = _drive(module, ledger, tmp_path / "run", fragments=[], test_exit=1, max_passes=1)
+    assert code == 1
+    assert _edges(ledger) == []
+    printed = capsys.readouterr().out
+    assert "no edge out of phase 1" in printed
+    assert "FAILING TEST" in printed, "the refusal must name the marker the guard reads"
 
-    This is exactly what ``PROVEN`` refuses; a runner that accepted it would report
-    success for a change whose effect was never measured.
+
+def test_a_pass_that_leaves_the_phase_unchanged_names_the_missing_marker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An open edge the agent did not satisfy is reported as a named gap, not a silence.
+
+    Without this, a pass that wrote half a hypothesis looks identical to a guard that
+    never ran — which is what kept the interactive runs in phase 1 (ST-23).
     """
-    agent = _script(tmp_path / "ok.sh", "#!/bin/bash\nexit 0\n")
-    result = _run(
-        "--ledger", str(ledger),
-        "--test-cmd", "exit 0",
-        "--agent", "command",
-        "--agent-cmd", f"{agent} {{prompt}}",
-        "--max-passes", "2",
-        "--run-dir", str(tmp_path / "run"),
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text(
+        BASELINE_FRAGMENT
+        + "\n### F2 — route\n\n| Field | Value |\n|---|---|\n| Kind | route |\n| Outcome | ROUTED |\n\n"
+        "### H0 — incomplete\n\n| Field | Value |\n|---|---|\n| Rank | 1 |\n| Proposed | F2 |\n"
+        "| Origin | description |\n| Prediction | p |\n\n#### Records\n- F2 → PROPOSED\n\n"
+        "Working on: H0\n",
+        encoding="utf-8",
     )
-    assert result.returncode == 1, result.stdout
-    body = ledger.read_text(encoding="utf-8")
-    assert "STATUS: BLOCKED" in body
-    assert "unverifiable" in result.stdout
+    jrnl.set_phase(ledger, 2)
+    module = _runner_module()
+    _drive(module, ledger, tmp_path / "run", fragments=[], test_exit=1, max_passes=1)
+    printed = capsys.readouterr().out
+    assert "no edge out of phase 2" in printed
+    assert "Mechanism" in printed, "the guard's own refusal names the field that is missing"
+
+
+def test_a_status_done_written_in_phase_one_is_not_success(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The status is prose until the phase-5 verdict agrees with it.
+
+    Writing ``STATUS: DONE`` into the ledger was the cheapest way past the old exit-code rule:
+    the loop read the status as a stop signal and reported success for a run that never left
+    phase 1. The status still stops the run — it just no longer decides what the run achieved.
+    """
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    module = _runner_module()
+    forged = "\n" + BASELINE_FRAGMENT + "\n## Report\n\nSTATUS: DONE\n"
+    code = _drive(module, ledger, tmp_path / "run", fragments=[forged], test_exit=0, max_passes=2)
+    printed = capsys.readouterr().out
+    assert code == 1
+    assert "ledger says DONE but" in printed
+    assert _edges(ledger) == ["REPRODUCED"], "the green pass still advances; the status is not an edge"
+
+
+def test_a_same_phase_edge_is_proved_even_though_the_phase_does_not_move(tmp_path: Path) -> None:
+    """``NEXT_IN_QUEUE`` is ``4→4``: a proved edge, and a caller judging by the phase would miss it.
+
+    The queue edge takes the next hypothesis without leaving phase 4. A loop that compared the
+    phase before and after and concluded "nothing was proved" would then report a refusal beside a
+    transition that had just been written to the journal — the exact misreading ST-24 is fixing,
+    one layer down.
+
+    The ledger is shaped the way the guard reads it: a refuted probe with logs and a `Revert:`,
+    and a higher-ranked unchecked hypothesis already named by ``Working on:``. It is written out
+    in full rather than composed from the fragments above — those carry ``H0`` from the route, and
+    a second ``H0`` made the reader see one hypothesis where the fixture meant two. The shape below
+    is the one `probes/st24_queue_edge_debug.py` prints, guard by guard.
+    """
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text(
+        "## Clarifications\n\n"
+        "Assumption: headless run, so the unknown is stated rather than asked.\n\n"
+        "FAILING TEST: pytest tests/test_users.py -> 1 failed\n"
+        "BASELINE: 1652/1654, red: test_old\n"
+        "\n### F2 — route\n\n| Field | Value |\n|---|---|\n| Kind | route |\n| Outcome | ROUTED |\n"
+        "\n### H0 — the first candidate\n\n"
+        "| Field | Value |\n|---|---|\n| Rank | 1 |\n| Proposed | F2 |\n| Origin | description |\n"
+        "| Mechanism | m |\n| Prediction | p |\n\n#### Records\n- F2 → PROPOSED\n- F4 → REFUTED\n"
+        "\n### H1 — the second candidate\n\n"
+        "| Field | Value |\n|---|---|\n| Rank | 2 |\n| Proposed | F2 |\n| Origin | description |\n"
+        "| Mechanism | m2 |\n| Prediction | p2 |\n\n#### Records\n- F2 → PROPOSED\n"
+        "\n### F4 — probe H0\n\n"
+        "| Field | Value |\n|---|---|\n| Kind | probe |\n| Scope | H0 |\n| Outcome | REFUTED |\n\n"
+        "ФАКТ (логи): the invalidate call never runs\n"
+        "Bug: stable\n"
+        "Revert: src/cache.py\n"
+        "\nWorking on: H1\n",
+        encoding="utf-8",
+    )
+    jrnl.set_phase(ledger, 4)
+    module = _runner_module()
+    phase_after, edge, refused = module._offer_transition(ledger, 4, 1)
+    assert edge == "NEXT_IN_QUEUE", refused
+    assert phase_after == 4
+    assert _edges(ledger) == ["NEXT_IN_QUEUE"]
+
+
+# --- the verdict is what ends a run, checked directly ------------------------
+
+
+def test_a_green_suite_in_phase_four_does_not_end_a_run(tmp_path: Path) -> None:
+    """Exit code 0 in phase 4 is evidence for `ФАКТ (GREEN):`, not a verdict."""
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text(FULL_RUN_TEXT, encoding="utf-8")
+    jrnl.set_phase(ledger, 4)
+    module = _runner_module()
+    done, why = module._completion(ledger, 0)
+    assert not done
+    assert "not 5" in why
+
+
+def test_a_confirmed_verdict_beside_a_red_suite_is_refused(tmp_path: Path) -> None:
+    """The runner is the only party that saw both, so it refuses the contradiction."""
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text(FULL_RUN_TEXT, encoding="utf-8")
+    jrnl.set_phase(ledger, 5)
+    module = _runner_module()
+    done, why = module._completion(ledger, 1)
+    assert not done
+    assert "exited 1" in why
+
+
+def test_the_phase_five_verdict_ends_a_run(tmp_path: Path) -> None:
+    """Phase 5, ``CONFIRMED``, a report, numbers and a green suite: that is ``DONE``."""
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text(FULL_RUN_TEXT, encoding="utf-8")
+    jrnl.set_phase(ledger, 5)
+    module = _runner_module()
+    done, why = module._completion(ledger, 0)
+    assert done, why
+    assert "CONFIRMED" in why
+
+
+def test_a_verdict_without_numbers_is_refused(tmp_path: Path) -> None:
+    """A ``CONFIRMED`` verdict with no before/after table is the fix nobody can check.
+
+    This replaces ``test_green_suite_without_a_results_table_is_not_done``: the
+    objection was right, its expression ("the suite is green, therefore judge") was
+    the v2.1 logic. The table is checked at the verdict now, which is where the FSM's
+    ``PROVEN`` guard checks it too.
+    """
+    ledger = tmp_path / "TASK-999.md"
+    ledger.write_text(
+        BASELINE_FRAGMENT + ROUTE_FRAGMENT + PROBE_WITHOUT_TABLE + REPORT_FRAGMENT,
+        encoding="utf-8",
+    )
+    jrnl.set_phase(ledger, 5)
+    module = _runner_module()
+    done, why = module._completion(ledger, 0)
+    assert not done
+    assert "results table" in why
+
+
+def test_the_mechanical_pass_cap_is_derived_from_the_attempt_cap() -> None:
+    """One business limit (``A``), one mechanical guard derived from it — not two knobs."""
+    module = _runner_module()
+    assert module._default_max_passes() == module.ledger_readers.MAX_ATTEMPTS * module.PASSES_PER_ATTEMPT
 
 
 def test_attempt_cap_writes_limit_reached(tmp_path: Path) -> None:

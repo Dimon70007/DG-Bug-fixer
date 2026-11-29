@@ -93,6 +93,20 @@ def forbidden_roots() -> tuple[Path, ...]:
     return (plugin,) if repository == plugin else (plugin, repository)
 
 
+def stand_forbidden_roots() -> tuple[Path, ...]:
+    """Trees a stand may not live in.
+
+    The **plugin's** source, and not the whole repository: since 2026-11-29 a stand lives in
+    `logs/stands/` — inside the project, which invariant 43 requires, and outside the plugin tree,
+    which F17 requires. The enclosing repository is allowed on purpose: refusing it was what pushed the
+    stand into `/tmp`, the one place the operator has forbidden outright.
+
+    Returns:
+        The plugin directory.
+    """
+    return (plugin_root(),)
+
+
 def assert_outside(path: Path, *, roots: tuple[Path, ...] | None = None) -> Path:
     """Refuse a stand that lives inside a tree the measurement scans.
 
@@ -108,18 +122,45 @@ def assert_outside(path: Path, *, roots: tuple[Path, ...] | None = None) -> Path
             which is how one session produced two defects that did not exist (F17).
     """
     resolved = Path(path).resolve()
-    for root in roots if roots is not None else forbidden_roots():
+    for root in roots if roots is not None else stand_forbidden_roots():
         if resolved == root or root in resolved.parents:
             raise Unmeasurable(
                 f"the stand {resolved} is inside {root}. A probe whose test project lives in a "
                 "tree it scans reports its own files as findings; create the stand with "
-                "`make_stand()`, which uses `tempfile.mkdtemp()` and no `dir=`."
+                "`make_stand()`, which puts it in `logs/stands/` inside the project."
             )
     return resolved
 
 
+def stand_root() -> Path:
+    """The directory a stand is created in: `logs/stands/` inside the project.
+
+    Two rules meet here and used to contradict each other:
+
+    * **F17** — a stand must be outside the tree the probe scans, or the probe reports its own files as
+      findings;
+    * **invariant 43** — nothing is written outside the project (operator's decision, 2026-11-29 01:59:
+      *"плагин используется только для записи внутри проекта"*).
+    * **invariant 45** — `logs/**` is writable in every phase.
+
+    `logs/stands/` satisfies all three: inside the project, outside the plugin's source, writable
+    always. `tempfile.mkdtemp()` with no `dir=` satisfied only the first and produced the very write the
+    gate refuses — a probe following its own skill was refused by its own gate.
+
+    Returns:
+        The stands directory, created if absent.
+
+    Raises:
+        Unmeasurable: When the directory cannot be created or would land in a forbidden tree.
+    """
+    root = repository_root() / "logs" / "stands"
+    assert_outside(root, roots=(plugin_root(),))
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
 def make_stand(prefix: str = "bugfixer-stand-") -> Path:
-    """Create a scratch project outside the plugin and outside the repository.
+    """Create a scratch project inside the project, outside the tree a probe scans.
 
     Args:
         prefix: Directory name prefix, so a leaked stand is recognisable.
@@ -128,11 +169,12 @@ def make_stand(prefix: str = "bugfixer-stand-") -> Path:
         The resolved stand directory.
 
     Raises:
-        Unmeasurable: When the system temporary directory is inside a forbidden root, which
-            happens when the repository is checked out under `/tmp` — then no stand can be
-            trusted and the probe must say so rather than measure.
+        Unmeasurable: When the location would be inside a scanned tree. The system temporary directory
+            is never used, whatever the platform's `TMPDIR` says.
     """
-    return assert_outside(Path(tempfile.mkdtemp(prefix=prefix)))
+    root = stand_root()
+    stand = Path(tempfile.mkdtemp(prefix=prefix, dir=str(root)))
+    return assert_outside(stand, roots=(plugin_root(),))
 
 
 @dataclass(frozen=True)

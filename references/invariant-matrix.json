@@ -75,7 +75,11 @@
         "gate_split_v3::test_the_verdict_and_the_green_run_are_found_in_the_sub_file",
         "gate_split_v3::test_the_task_fingerprint_reads_the_main_task_only",
         "split_ledger_v3::test_the_active_subtask_is_the_first_open_row",
-        "split_ledger_v3::test_an_all_closed_table_produces_no_active_subtask"
+        "split_ledger_v3::test_an_all_closed_table_produces_no_active_subtask",
+        "split_economics_v3::test_one_subtask_saves_nothing",
+        "split_economics_v3::test_the_saving_appears_as_the_work_is_divided",
+        "split_economics_v3::test_a_subtask_file_is_never_larger_than_the_task_it_belongs_to",
+        "split_economics_v3::test_the_subtask_list_is_the_cost_of_one_subtask"
       ]
     },
     "3": {

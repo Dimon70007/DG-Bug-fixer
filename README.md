@@ -589,7 +589,7 @@ It runs the agent headlessly, phase by phase, and stops on evidence **the agent 
 | a green suite anywhere else | a transition, not a finish — a green pass in phase 1 is `REPRODUCED` |
 | `CONFIRMED` beside a red suite | refused — the verdict contradicts the only party that saw both |
 | `A = 10` attempts | `LIMIT_REACHED` — the business limit |
-| `--max-passes` reached (default `A × 4`) | `BLOCKED` — the mechanical guard, named apart from `A` |
+| `--max-passes` reached (default `A × 5` = 50) | `BLOCKED` — the mechanical guard, named apart from `A` |
 | the same failing test set twice with no ledger change and no transition | `BLOCKED` — no progress |
 | ledger already `DONE`/`BLOCKED` | stop |
 

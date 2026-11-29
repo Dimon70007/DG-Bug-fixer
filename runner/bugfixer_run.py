@@ -76,7 +76,12 @@ _EDGES_FROM: Final[dict[int, tuple[tuple[str, int], ...]]] = {
 #: change, so a pass cap equal to ``A`` would stop a run that is working. The two numbers
 #: keep one meaning each: ``A`` is the business limit the spec names and ends a run
 #: ``LIMIT_REACHED``; this multiplier is only the guard against a loop that never advances.
-PASSES_PER_ATTEMPT: Final[int] = 4
+#:
+#: **5, not 4** — the operator's ruling of 2026-11-29 03:58. At 4 the default was `A × 4 = 40`, and a
+#: run that spends early passes on phases 1-2 and then needs the full attempt budget reaches the
+#: mechanical guard before the business one. `A × 5 = 50` keeps `A` the limit that fires in realistic
+#: runs, which is what "the pass cap is mechanical, not a budget" has to mean in practice.
+PASSES_PER_ATTEMPT: Final[int] = 5
 
 
 def _default_max_passes() -> int:

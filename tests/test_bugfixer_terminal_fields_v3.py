@@ -14,7 +14,6 @@ Each test therefore asserts two things: the call is denied, and the reason **nam
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -55,19 +54,22 @@ def project(tmp_path: Path) -> Path:
 def _ledger(project: Path, body: str, *, phase: int = 4) -> Path:
     """Write a ledger and put it in a phase.
 
+    The phase lives in the journal (invariant 34): a sidecar file is never read, so writing one
+    here left every case at phase 1 while the argument said otherwise. That went unnoticed until
+    invariant 54 made the phase decide a refusal — three tests then asked for a field refusal at
+    "phase 5" and were told the run was in phase 1.
+
     Args:
         project: Temp project directory.
         body: Ledger contents.
-        phase: Phase for the sidecar.
+        phase: Phase to record on the journal.
 
     Returns:
         The ledger path.
     """
     path = project / "TASK-999.md"
     path.write_text(body, encoding="utf-8")
-    (project / "TASK-999.md.bugfixer.json").write_text(
-        json.dumps({"phase": phase, "status": "RUNNING", "transitions": []}), encoding="utf-8"
-    )
+    jrnl.set_phase(path, phase)
     return path
 
 

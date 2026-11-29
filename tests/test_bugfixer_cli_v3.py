@@ -208,7 +208,12 @@ def test_state_refuses_a_terminal_status_while_a_secret_remains(project: Path) -
     Writing stays open so work can continue; the finish is what the ruling closes, because a
     terminal status is the statement "this change is done". Paired: the same call succeeds once
     the secret is gone.
+
+    Both halves are taken at phase 5, because that is the only phase that writes `DONE`
+    (invariant 54). At phase 1 the pair would measure the phase rule twice and never reach the
+    secret check — the secret has to be the only variable between the two calls.
     """
+    jrnl.set_phase(project, 5)
     project.write_text(
         project.read_text(encoding="utf-8")
         + "\n### F1 — probe\n| Field | Value |\n|---|---|\n"

@@ -156,7 +156,13 @@ def test_the_phase_comes_from_the_last_advance(project: Path) -> None:
 
 
 def test_a_status_event_is_visible_in_the_state(project: Path) -> None:
-    """``status`` is one of the six event kinds; the reader must not lose it."""
+    """``status`` is one of the six event kinds; the reader must not lose it.
+
+    The run is put at phase 5 first: `PARTIAL` is a status phase 5 writes (invariant 54), and a
+    fixture that claimed it at phase 1 would now be refused for that reason instead of measuring
+    whether the reader keeps the event.
+    """
+    jrnl.set_phase(project, 5)
     assert _run(str(project), "status", "PARTIAL").returncode == 0
     assert json.loads(_run(str(project)).stdout)["status"] == "PARTIAL"
 

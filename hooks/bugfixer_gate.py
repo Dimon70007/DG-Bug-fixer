@@ -2472,6 +2472,62 @@ def _phase_ban_refusal(phase: int, ledger_text: str) -> str:
     )
 
 
+def _writes_the_ledger(ledger: Path, args: dict[str, Any]) -> bool:
+    """Whether this call addresses the ledger itself, rather than some other file.
+
+    The status line belongs to the run's own task file. A document that quotes `STATUS: DONE` while
+    describing history is not the run's status — reading it as one is the defect that once blocked a
+    finished task forever (invariant 17b), and it fired again on a `CHANGELOG.md` entry.
+
+    Args:
+        ledger: Active ledger.
+        args: Tool arguments.
+
+    Returns:
+        ``True`` when the addressed path resolves to the ledger.
+    """
+    raw = _target_path(args)
+    if not raw:
+        return False
+    candidate = Path(raw.strip().strip("\"'`")).expanduser()
+    if not candidate.is_absolute():
+        candidate = _project_of(ledger) / candidate
+    return _normalized(candidate) == _normalized(ledger)
+
+
+def _terminal_phase_refusal(phase: int, status: str) -> str:
+    """The refusal for a finished status written before phase 5 (invariant 54).
+
+    The status is the run's own statement that the automaton ran, so it is judged by the journal
+    rather than by what the ledger says about itself. The advice names a transition this ledger can
+    actually make: a run reading it has the markers of the phase it is in, and the next edge out of
+    that phase is the one to call. Telling it "reach phase 5" without naming how is the
+    unreachable-advice defect ST-25 measured in the phase ban.
+
+    Args:
+        phase: Phase the journal records.
+        status: The terminal status being written.
+
+    Returns:
+        The refusal message.
+    """
+    next_step = {
+        1: "advance 2 --edge REPRODUCED",
+        2: "advance 4 --edge FIRST_GUESS (or 3 --edge ALREADY_TRIED)",
+        3: "advance 4 --edge HYPOTHESIS_READY",
+        4: "advance 5 --edge PROVEN",
+    }.get(phase, "advance 2 --edge REPRODUCED")
+    return (
+        f"`STATUS: {status}` is written by phase 5, and the journal puts this run in phase {phase}: "
+        "no transition reaching phase 5 is recorded, so the run has not been through the automaton "
+        "it is declaring finished. The status is not a summary of the ledger's contents; it is the "
+        f"claim that the phases ran. Next edge from phase {phase}: `{_cli_path()} state <ledger> "
+        f"{next_step} --evidence \"<what justified the move>\"`. If the work really is unfinished "
+        "and the operator is needed, `BLOCKED` is available from any phase and asks no "
+        "preconditions (§9) — with `Причина:` and `Логи:`."
+    )
+
+
 def legacy_ledger(text: str) -> bool:
     """Whether this ledger was started under bug-fixer 2.x.
 
@@ -2795,6 +2851,29 @@ def _decide(
             "LIMIT_REACHED, BLOCKED. An unreadable status is not read as RUNNING.",
             verdict_of="unreadable-status",
         )
+
+    # Invariant 54: a finished status is written by a phase that ran. The claim usually *arrives*
+    # in the write under judgement, not on disk — reading only the file let a ledger go from
+    # blank to `STATUS: DONE` with an empty journal in one call (measured 2026-11-29). So the
+    # prospective body is judged when the call addresses the ledger itself.
+    #
+    # Only the ledger: the status belongs to the run, and this rule refuses *writes*, so it must
+    # not read a status line out of whatever file is being edited. Judging every target refused a
+    # `CHANGELOG.md` entry that merely quoted `STATUS: DONE` from its own history — the gate
+    # treating a document as the run, which is the defect that once blocked a finished task
+    # forever (invariant 17b).
+    claimed = status
+    if tool not in _SHELL_TOOLS and _writes_the_ledger(ledger, args):
+        prospective = _prospective_body(text, tool, args, _target_path(args), ledger)
+        if prospective is not None:
+            claimed = read_status(prospective)
+    if claimed in {"DONE", "PARTIAL"}:
+        phase_now = read_phase(ledger)
+        if phase_now < 5:
+            return _deny(
+                _terminal_phase_refusal(phase_now, claimed),
+                verdict_of="terminal-phase",
+            )
 
     # Invariants 19/28/29: a terminal status is written together with its evidence. The
     # field check runs *before* the status block so the refusal can name what is missing —

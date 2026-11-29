@@ -230,6 +230,12 @@ transition. There is no return to phase 1: a wrong baseline gives `BLOCKED`.
 one — `bugfixer` — and the `bugfixer state` subcommand moves the run: the install substitutes the
 path to the binary, so from a project directory it works the same as from the plugin directory.
 
+**The agent calls it; the gate decides and writes.** Calling the transition is the agent's act —
+nothing else performs it, and a phase whose work is finished stays open until the call is made, in the
+gate's view and the agent's alike. Writing the record is the gate's: the command checks the edge
+against the ledger and appends the journal line itself, so an agent that calls it never touches the
+journal. Every phase below ends with the command that leaves it.
+
 ```bash
 bugfixer state <ledger> edges          # the list of eight names
 bugfixer state <ledger> advance 2 --evidence "RED + baseline + 3Q"
@@ -406,6 +412,18 @@ is writable in every phase for the same reason `logs/` is. A backup is neither o
 previous version, kept so an edit can be undone. `cp x /tmp/x.bak` is the habit this replaces, and it is
 the one write that is refused whatever the phase.
 
+**Leaving phase 1.** The phase is over when a red test, the baseline and the clarified task are in the
+ledger. Then **you call**:
+
+```bash
+bugfixer state <ledger> advance 2 --edge REPRODUCED --evidence "RED + BASELINE + clarified"
+```
+
+The gate checks for `FAILING TEST:`, `BASELINE:` and the clarification (three to seven `Q:`/`A:` pairs,
+or fewer with a `Clarification gap:`, or an `Assumption:` in a headless run) and writes the journal
+line. A refusal names the marker that is missing — write it, then call again. **Until this call
+succeeds the run is in phase 1**, whatever the ledger now holds, and a phase-1 code write is refused.
+
 ## Phase 2 — ROUTE (no code edits)
 
 | Step | Action | Record |
@@ -417,6 +435,19 @@ the one write that is refused whatever the phase.
 
 **Phase 2 creates the record that `Proposed` refers to.** Without it `H0` would hang with no link to
 the history.
+
+**Leaving phase 2.** Two exits, and the history decides which:
+
+```bash
+bugfixer state <ledger> advance 3 --edge ALREADY_TRIED --evidence "attempt 3 unpaid, queue exhausted"
+bugfixer state <ledger> advance 4 --edge FIRST_GUESS --evidence "H0 written and active"
+```
+
+`ALREADY_TRIED` when an `Attempt` is already on the record and nothing is `CONFIRMED`; `FIRST_GUESS`
+when `H0` exists, carries Rank, Proposed, Origin, Mechanism and Prediction, points at a real `### F<n>`,
+and `Working on: H0` names it. **`FIRST_GUESS` writes the `Attempt` line only after the entry** — a
+ledger whose `Attempt 1 consumed` is already written is `ALREADY_TRIED`, and the gate says so rather
+than re-probing the obvious version.
 
 ## Phase 3 — RESEARCH
 
@@ -450,6 +481,18 @@ exists to produce.
 
 **Separate the sources' facts from your own assumptions.** Mixing them turns a guess into
 "evidence".
+
+**Leaving phase 3.** The phase is over when the queue holds a hypothesis nobody has probed and the
+merge was checked. Then **you call**:
+
+```bash
+bugfixer state <ledger> advance 4 --edge HYPOTHESIS_READY --evidence "H2 ranked, merge: none"
+```
+
+The gate requires a `Merge:` line, at least two hypotheses in the whole task (research that added
+nothing is not research), an unchecked `H<n>`, and `Working on:` naming **that** one. Arrived here by
+`DEEPEN_SAME`, `Working on:` stays on the hypothesis being deepened — the same `H`, with its
+`Mechanism`/`Prediction` extended, is what the edge takes.
 
 ## Phase 4 — PROBE (a loop over the hypothesis queue)
 
@@ -518,6 +561,27 @@ uncommitted changes in the tree.
 **Adjacent branches.** If the error is in one branch, the same may be in adjacent calls — check and
 **record the finding**, but do not silently widen the task.
 
+**Leaving phase 4.** One pass ends with a verdict, and **the verdict picks the command**. Every cycle
+ends with one of these four calls — a pass that ends without one leaves the run in phase 4 with a
+ledger that says otherwise:
+
+```bash
+bugfixer state <ledger> advance 5 --edge PROVEN          --evidence "CONFIRMED, table, logs, green"
+bugfixer state <ledger> advance 4 --edge NEXT_IN_QUEUE   --evidence "REFUTED, H3 next by Rank"
+bugfixer state <ledger> advance 3 --edge QUEUE_EXHAUSTED --evidence "REFUTED, queue empty"
+bugfixer state <ledger> advance 3 --edge DEEPEN_SAME     --evidence "PARTIALLY CONFIRMED, delta 7->2"
+```
+
+`PROVEN` is the only way into phase 5 and the only one that needs the full evidence set in the table
+above. `NEXT_IN_QUEUE` stays in phase 4 and requires `Working on:` already switched to the next
+hypothesis (step 4.9a) — **before** the call, or the gate refuses. The two `4→3` edges differ in
+verdict, and the gate refuses to guess between them: `--edge` is mandatory for both.
+
+A `REFUTED` cycle ends with `Revert:` on the record and the code actually restored; a
+`PARTIALLY CONFIRMED` one needs `ФАКТ (дельта):` with three numbers, or a regression line, and must
+not carry a `Revert:`. At `A` = 10 no edge opens: write `STATUS: LIMIT_REACHED` with the report
+(step 4.10).
+
 ## Phase 5 — DECIDE (only after `CONFIRMED`)
 
 | Step | Action | Record |
@@ -529,6 +593,19 @@ uncommitted changes in the tree.
 | 5.5 | The report is written **into the task file**, not left in the chat — for any outcome, including `BLOCKED` from phases 1–4 | `## Report` |
 
 `LIMIT_REACHED` is not set in 5.4 — it is set in 4.10.
+
+**Leaving phase 5.** There is no edge out: the phase ends by **setting a status**, not by moving. The
+status and the report are written together, and writing them is the last act of the run:
+
+```bash
+bugfixer state <ledger> status DONE
+bugfixer state <ledger> status PARTIAL     # only with a non-empty ## Remaining
+bugfixer state <ledger> status BLOCKED     # only with Причина: and Логи:
+```
+
+Phase 5 is the **only** phase that reaches a terminal status by finishing the work. A run still in
+phase 1 that writes `STATUS: DONE` has not finished anything: the status is refused unless the journal
+shows the run reached phase 5, so a claim that skips the automaton fails rather than passing quietly.
 
 ---
 

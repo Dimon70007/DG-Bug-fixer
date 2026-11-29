@@ -991,6 +991,20 @@ def _set_status(ledger: Path, raw: str) -> int:
     if status not in VALID_STATUSES:
         print(f"bugfixer-state: status must be one of {VALID_STATUSES}", file=sys.stderr)
         return 2
+    # Invariant 54 applies to both writers. This is the second one: the rule enforced on the ledger
+    # marker alone left the CLI free to record `DONE` for a run whose journal never moved, which is
+    # the same claim made through the door the gate itself opened (measured, ST-23).
+    if status in {"DONE", "PARTIAL"}:
+        current = int(load(ledger).get("phase") or 1)
+        if current < 5:
+            print(
+                f"bugfixer-state: `STATUS: {status}` is written by phase 5, and this run is in "
+                f"phase {current}. The status is the claim that the phases ran; the journal is "
+                "the evidence, and it records no transition reaching phase 5. Advance the run "
+                "first, or use BLOCKED, which is available from any phase (spec §9, invariant 54).",
+                file=sys.stderr,
+            )
+            return 2
     if status in {"DONE", "PARTIAL", "LIMIT_REACHED", "BLOCKED"}:
         text = ledger.read_text(encoding="utf-8", errors="replace")
         lingering = ledger_readers.secret_problems(ledger, text)

@@ -210,7 +210,9 @@
       "tests": [
         "skill::test_required_sections_present",
         "skill::test_no_three_phase_scheme_survives",
-        "templates_v3::test_workflow_does_not_teach_the_three_phase_cycle"
+        "templates_v3::test_workflow_does_not_teach_the_three_phase_cycle",
+        "skill::test_every_phase_ends_with_the_command_that_leaves_it",
+        "skill::test_the_skill_says_who_performs_the_transition"
       ]
     },
     "17": {
@@ -239,7 +241,8 @@
         "ledger_v3::test_attempt_inside_prose_is_not_a_probe",
         "ledger_v3::test_attempt_in_a_table_row_is_not_a_probe",
         "ledger_v3::test_table_form_recheck_is_reported",
-        "skill::test_table_form_is_named_as_wrong"
+        "skill::test_table_form_is_named_as_wrong",
+        "terminal_phase_v3::test_a_document_quoting_the_status_is_not_the_run"
       ]
     },
     "18": {
@@ -884,6 +887,18 @@
         "phase4_scope_v3::test_phase_1_still_refuses_a_code_edit",
         "skill::test_the_skill_says_what_still_blocks_in_phase_4",
         "skill::test_the_inline_script_section_scopes_the_ban_to_phase_one"
+      ]
+    },
+    "54": {
+      "text": "**A finished status is written by a phase that ran.** `DONE` and `PARTIAL` are refused with `verdict_of: terminal-phase` unless the journal reached phase 5, at **both** writers §9 names: the hook judging a write into the ledger, and `bugfixer state <ledger> status`. The refusal names the phase the run is in and the transition that leaves it. `LIMIT_REACHED` (any phase — the cap is spent wherever the run is) and `BLOCKED` (any phase, no preconditions, §9) are unaffected, so the exits a stuck run needs stay open. **What the rule reads and what it ignores:** only a status line **in the ledger itself** is the run's status — a document that mentions one (`CHANGELOG.md` describing a past defect, a rules table) is not the run, the same separation invariant 17b makes for `STATUS: BLOCKED`; the rule was measured committing that false positive on its own changelog and the ledger-only scope is what fixes it. **Why:** the status is the run's claim that the automaton ran; measured 2026-11-29, a ledger carrying `STATUS: DONE`, `## Report` and **zero** `advance` records was **allowed**, and the CLI accepted the same claim from phase 1 — so the phase was decorative exactly where the run claims credit. This is the mechanism half of ST-23: the skill now ends every phase with the command that leaves it, and this refusal is what makes a run that ignored the command visible instead of silently finished",
+      "tests": [
+        "terminal_phase_v3::test_a_blocked_and_a_spent_cap_stay_writable_anywhere",
+        "terminal_phase_v3::test_a_finished_status_before_phase_five_is_refused",
+        "terminal_phase_v3::test_the_refusal_names_a_transition_this_ledger_can_make",
+        "terminal_phase_v3::test_the_same_claim_at_phase_five_is_allowed",
+        "terminal_phase_v3::test_the_status_written_by_the_cli_ends_the_run",
+        "terminal_phase_v3::test_the_cli_cannot_declare_a_phase_one_run_finished",
+        "terminal_phase_v3::test_the_cli_still_blocks_a_run_from_any_phase"
       ]
     }
   },

@@ -860,6 +860,63 @@ def test_the_reversal_is_recorded_where_a_future_reader_will_find_it() -> None:
     assert "previous" in rule
 
 
+def test_every_phase_ends_with_the_command_that_leaves_it() -> None:
+    """ST-23: a phase that does not say how to leave itself is a phase the agent never leaves.
+
+    Measured before this change: **0** transitions in 20 sessions, across 131 ledgers. The agent
+    named phases, reasoned about them, and wrote *"I could instead `advance` to phase 4"* — and never
+    called the command. The cause was in the text: each phase ended with "record what was added" and
+    the transition appeared only in the state-machine chapter, more than 150 lines away, named by
+    **edge** rather than by command.
+
+    So the exit is checked per section, by the command and not by the edge name, because an edge name
+    is what a reader must translate before acting. Each phase must name a call that starts with the
+    CLI, and a phase whose exit is a status must say `status`.
+
+    The sections are located by their headings, so moving the blocks into one distant chapter — the
+    shape that failed — makes this fail.
+    """
+    text = _skill_text()
+    sections = {
+        "Phase 1 — BASELINE": ("## Phase 1 — BASELINE", "## Phase 2 — ROUTE"),
+        "Phase 2 — ROUTE": ("## Phase 2 — ROUTE", "## Phase 3 — RESEARCH"),
+        "Phase 3 — RESEARCH": ("## Phase 3 — RESEARCH", "## Phase 4 — PROBE"),
+        "Phase 4 — PROBE": ("## Phase 4 — PROBE", "## Phase 5 — DECIDE"),
+        "Phase 5 — DECIDE": ("## Phase 5 — DECIDE", "## Hypothesis format"),
+    }
+    for name, (start, end) in sections.items():
+        section = text[text.index(start) : text.index(end)]
+        assert "Leaving phase" in section, f"{name} never says how to leave it"
+        assert "bugfixer state" in section, (
+            f"{name} names no transition command: an edge name is not an instruction"
+        )
+    # Phase 5 has no edge out; its exit is the status, and the section must say so.
+    decide = text[text.index("## Phase 5 — DECIDE") : text.index("## Hypothesis format")]
+    assert "status DONE" in decide and "no edge out" in decide, (
+        "phase 5 must state that it ends by a status rather than by a transition"
+    )
+
+
+def test_the_skill_says_who_performs_the_transition() -> None:
+    """F4 of ST-23: three documents disagreed about the actor, so both sides waited.
+
+    The spec said the runtime writes the journal; the skill gave the command and named nobody; the
+    design note said the agent does it. An agent that reads "the runtime writes it" and an agent that
+    reads "the gate writes it" both conclude the move is not theirs to make.
+
+    The resolution is one sentence, and it is checked here because it is the sentence the whole
+    mechanism depends on: the **agent calls**, the **gate validates and writes**.
+    """
+    text = _skill_text()
+    section = text[text.index("## The state machine") : text.index("## Counters and limits")]
+    assert "The agent calls it" in section, (
+        "the skill does not say the transition is the agent's act — which is the ST-23 defect"
+    )
+    assert "gate" in section.split("The agent calls it", 1)[1][:400].lower(), (
+        "the skill does not say the gate is what validates and records the move"
+    )
+
+
 def test_skill_has_no_silent_fallbacks_in_its_own_instructions() -> None:
     """The skill must not tell the agent to guess when a value is missing."""
     text = _skill_text()

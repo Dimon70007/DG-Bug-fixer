@@ -591,9 +591,11 @@ not carry a `Revert:`. At `A` = 10 no edge opens: write `STATUS: LIMIT_REACHED` 
 
 **Step 5.6 comes before the status, and the order is not cosmetic.** `STATUS: DONE` closes the run:
 after it the gate refuses every write, including the `CHANGELOG.md` entry that this step exists to
-produce. A run that closes first has to be reopened to publish, and the refusal it meets then advises
-declaring `BLOCKED` — a report of failure for work that succeeded. Measured 2026-11-29: that is exactly
-what happened, twice, before this step existed.
+produce. A run that closes first has to be reopened to publish: the gate names that route —
+`bugfixer state <ledger> status RUNNING`, put the ledger's own `STATUS:` line back in step, publish,
+close again — and it never suggests a new ledger for a changelog, because the entry is the record of
+*this* run. Measured 2026-11-29: runs closed first twice in one session, and the single refusal text of
+the time advised a new ledger both times.
 
 **What "documentation, if required" means.** The changelog is always required for a fix — it is the
 record that the defect was closed. Documentation beyond it is required when the change makes a

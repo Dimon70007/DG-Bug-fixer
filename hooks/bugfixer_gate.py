@@ -1606,6 +1606,64 @@ def _contract_ledger_pattern(contract: Path) -> str:
     return ""
 
 
+def journal_status(ledger: Path) -> str | None:
+    """The status the journal records, or ``None`` when it records none.
+
+    §5.4 and invariant 34 make the journal the state. The distinction this function exists for is
+    between *no record* and *a record saying RUNNING*: :func:`bugfixer_journal.state_of` answers
+    ``RUNNING`` for both, and treating an absent journal as "open" would let a run shed its ban by
+    deleting a line from a file it is not allowed to write.
+
+    Args:
+        ledger: Task file the run works on.
+
+    Returns:
+        The last recorded status, or ``None`` when no `status`/`end` record exists — including when
+        the journal is absent, which §5.4 calls an unstarted run and is not a claim about status.
+
+    Raises:
+        SystemExit: When the journal is unreadable; the gate must not guess a status.
+    """
+    try:
+        events = journal.read_events(ledger)
+    except journal.JournalError as exc:
+        _fail_closed(str(exc))
+        raise  # unreachable; _fail_closed exits
+    recorded = [
+        str(record["status"])
+        for record in events
+        if record.get("event") in {"status", "end"} and record.get("status")
+    ]
+    return recorded[-1].upper() if recorded else None
+
+
+def effective_status(ledger: Path, ledger_text: str) -> str:
+    """The run's status: the journal's record when there is one, else the ledger's own line.
+
+    The two used to disagree, and the disagreement was a lockout (TASK-086 ST-27 F2, measured
+    2026-11-29): the write ban read the `STATUS:` line, ``bugfixer state … status RUNNING`` wrote only
+    a journal record, and the line itself could not be corrected because every write was refused. The
+    documented way back changed a value nothing consulted.
+
+    The fallback is not a hole. A ledger that never called the CLI has no status record, so its line
+    still decides — which is what keeps the ban on a `DONE` written without the automaton. An
+    `UNREADABLE` line is refused whatever the journal says (invariant 15): a ledger carrying a status
+    the gate cannot parse is a broken record, not a decided one.
+
+    Args:
+        ledger: Task file the run works on.
+        ledger_text: Its contents, already read.
+
+    Returns:
+        ``DONE``, ``PARTIAL``, ``LIMIT_REACHED``, ``BLOCKED`` or ``RUNNING``.
+    """
+    declared = read_status(ledger_text)
+    if declared == "UNREADABLE":
+        return declared
+    recorded = journal_status(ledger)
+    return recorded or declared
+
+
 def read_status(ledger_text: str) -> str:
     """Read the run status from a dedicated status line in the ledger.
 
@@ -2497,6 +2555,42 @@ def is_tooling_ledger(text: str) -> bool:
     return attempts == 0 and count_hypotheses(text) == 0
 
 
+def _closed_run_refusal(status: str, *, changelog: bool) -> str:
+    """The refusal for a write into a `DONE`/`PARTIAL` run, branched by what the write is for.
+
+    Two cases, because the right next step differs. An edit to **code** in a finished run belongs to
+    a new task — the remainder is listed for whoever picks it up. A **`CHANGELOG.md`** entry is the
+    record of *this* run, so a new ledger is the one place it must not go: it would file the record of
+    a finished task under a task that did not do the work. Measured 2026-11-29 (ST-27 F2): the single
+    text sent a finished run to a new ledger, twice, and the operator caught it.
+
+    Both texts name a reachable action. The changelog one names the reopen, because since the status
+    is read from the journal the reopen is what lifts the ban — before that, the advice pointed at a
+    door the gate itself had locked.
+
+    Args:
+        status: The terminal status the run carries.
+        changelog: Whether this write targets `CHANGELOG.md`.
+
+    Returns:
+        The refusal message.
+    """
+    if not changelog:
+        return (
+            f"This bug is already marked STATUS: {status}. A partial run is finished, not "
+            "paused: the remainder is listed for the next task, so editing code here would "
+            "finish a run nobody is tracking. Start a new ledger."
+        )
+    return (
+        f"This run is closed with STATUS: {status}, and the `CHANGELOG.md` entry is the record of "
+        "this run — a new ledger would file it under a task that did not do the work. Reopen it: "
+        f"`{_cli_path()} state <ledger> status RUNNING`, put the ledger's own `STATUS:` line back to "
+        "`RUNNING` so the file and the journal agree, write the entry (invariant 49 still applies: a "
+        "green run and `tested: <n>%`), then close it again with `status "
+        f"{status}`."
+    )
+
+
 def _phase_ban_refusal(phase: int, ledger_text: str) -> str:
     """The refusal for a code write outside phase 4, naming a path this ledger can take.
 
@@ -2910,8 +3004,7 @@ def _decide(
             verdict_of="journal-write",
         )
 
-    status = read_status(text)
-
+    status = effective_status(ledger, text)
     if status == "UNREADABLE":
         return _deny(
             "the ledger's `STATUS:` line is not one of RUNNING, DONE, PARTIAL, "
@@ -2968,9 +3061,7 @@ def _decide(
 
     if status in {"DONE", "PARTIAL"}:
         return _deny(
-            f"This bug is already marked STATUS: {status}. A partial run is finished, not "
-            "paused: the remainder is listed for the next task, so editing code here would "
-            "finish a run nobody is tracking. Start a new ledger.",
+            _closed_run_refusal(status, changelog=_is_changelog_write(detail, tool)),
             verdict_of="terminal-status",
         )
     if status == "LIMIT_REACHED":

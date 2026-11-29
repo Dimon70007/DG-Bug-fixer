@@ -174,7 +174,9 @@
         "gate::test_done_status_denies_writes",
         "gate::test_partial_is_terminal_for_the_automaton",
         "gate::test_partial_does_not_override_a_terminal_status",
-        "gate::test_production_writes_stay_denied_outside_phase_4"
+        "gate::test_production_writes_stay_denied_outside_phase_4",
+        "reopen_v3::test_the_changelog_refusal_names_the_reopen_not_a_new_ledger",
+        "reopen_v3::test_the_code_refusal_is_unchanged"
       ]
     },
     "14": {
@@ -473,7 +475,9 @@
         "journal_v3::test_a_corrupt_journal_line_fails_closed",
         "journal_v3::test_a_denial_record_does_not_move_the_phase",
         "journal_v3::test_the_old_sidecar_no_longer_moves_the_phase",
-        "journal_v3::test_the_gate_reads_the_phase_the_cli_recorded"
+        "journal_v3::test_the_gate_reads_the_phase_the_cli_recorded",
+        "reopen_v3::test_a_closed_run_is_not_write_locked",
+        "reopen_v3::test_the_journal_does_not_overrule_a_ledger_that_never_recorded_one"
       ]
     },
     "35": {

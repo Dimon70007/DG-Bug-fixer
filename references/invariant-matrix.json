@@ -209,7 +209,9 @@
         "skill::test_no_three_phase_scheme_survives",
         "templates_v3::test_workflow_does_not_teach_the_three_phase_cycle",
         "skill::test_every_phase_ends_with_the_command_that_leaves_it",
-        "skill::test_the_skill_says_who_performs_the_transition"
+        "skill::test_the_skill_says_who_performs_the_transition",
+        "skill::test_phase_five_publishes_before_it_closes",
+        "skill::test_the_skill_does_not_send_a_finished_run_to_a_new_ledger_for_a_changelog"
       ]
     },
     "17": {
@@ -1110,7 +1112,10 @@
         "measurement_v3::test_the_marker_audit_agrees_on_both_paths",
         "measurement_v3::test_the_skill_states_the_probe_rule_next_to_the_test_rule",
         "measurement_v3::test_the_probe_rule_names_both_controls_and_the_range",
-        "measurement_v3::test_a_probe_ledger_validates_without_a_discriminator"
+        "measurement_v3::test_a_probe_ledger_validates_without_a_discriminator",
+        "measurement_v3::test_an_empty_corpus_is_refused_even_with_three_good_controls",
+        "measurement_v3::test_a_non_empty_corpus_does_not_bring_its_own_refusal",
+        "measurement_v3::test_never_declaring_a_corpus_is_not_the_same_as_declaring_zero"
       ]
     }
   }

@@ -210,6 +210,9 @@ class Measurement:
     cases: list[Case] = field(default_factory=list)
     value: int | None = None
     plausible: tuple[int, int] | None = None
+    #: How many units of input the number was computed from. ``None`` means the caller did not say;
+    #: ``0`` means it said the corpus was empty, and that is refused — see :meth:`corpus`.
+    corpus_size: int | None = None
 
     def __post_init__(self) -> None:
         if not self.subject.strip():
@@ -258,6 +261,23 @@ class Measurement:
         self.value = value
         self.plausible = plausible
 
+    def corpus(self, size: int) -> None:
+        """Declare how much input the number was computed from.
+
+        The distinction this module exists for is "no input" versus "no findings", and until now it
+        checked only the second. Measured 2026-11-29 (TASK-088): a probe read 0 files out of 132 and
+        printed a complete report, because every control was computed from the same empty list — one of
+        them compared ``[] == []`` and passed. The output was indistinguishable from a real result.
+
+        Declaring an **empty** corpus is therefore refused. Declaring nothing stays allowed: every
+        caller written before this method existed says nothing about its corpus, and turning that into
+        an error would rewrite a hundred instruments to fix one.
+
+        Args:
+            size: Number of units read — files, records, commits — as counted by the caller.
+        """
+        self.corpus_size = size
+
     def problems(self) -> list[str]:
         """Everything that makes the number untrustworthy.
 
@@ -265,6 +285,13 @@ class Measurement:
             One line per problem, empty when the measurement stands.
         """
         problems: list[str] = []
+        if self.corpus_size is not None and self.corpus_size <= 0:
+            problems.append(
+                f"the corpus is empty ({self.corpus_size} units read), so this number was computed "
+                "from nothing. 'No input' and 'no findings' are different answers and this module "
+                "exists to keep them apart: report the directory or the filter that produced zero, "
+                "instead of a result (TASK-088)."
+            )
         kinds = {case.kind for case in self.cases}
         problems += [
             f"no {kind} case: without one the instrument has not been shown to work (ST-17 §1)"

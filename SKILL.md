@@ -587,17 +587,37 @@ not carry a `Revert:`. At `A` = 10 no edge opens: write `STATUS: LIMIT_REACHED` 
 | 5.3 | 5.1 showed a regression — the `ФАКТ (GREEN):` from 4.7 did not match the full suite. There are no edges out of phase 5: this is a discrepancy in the evidence | `STATUS: BLOCKED` + `Reason: contradictory-proof` + `## Report` |
 | 5.4 | Otherwise — the outcome: `DONE`, `PARTIAL` (with `## Remaining`), `BLOCKED` | `STATUS: <outcome>` + `## Report` |
 | 5.5 | The report is written **into the task file**, not left in the chat — for any outcome, including `BLOCKED` from phases 1–4 | `## Report` |
+| 5.6 | **A fixed bug is published, not just proved.** On `DONE`, before the status: write the `CHANGELOG.md` entry, and update the documentation the change made untrue — a command the run added, a rule it changed, a path it moved. Nothing to document is a decision to state, not a step to skip | the changelog entry + `docs_changed: <n> files` |
+
+**Step 5.6 comes before the status, and the order is not cosmetic.** `STATUS: DONE` closes the run:
+after it the gate refuses every write, including the `CHANGELOG.md` entry that this step exists to
+produce. A run that closes first has to be reopened to publish, and the refusal it meets then advises
+declaring `BLOCKED` — a report of failure for work that succeeded. Measured 2026-11-29: that is exactly
+what happened, twice, before this step existed.
+
+**What "documentation, if required" means.** The changelog is always required for a fix — it is the
+record that the defect was closed. Documentation beyond it is required when the change makes a
+statement untrue: a `README` command that no longer exists, a section that describes the old
+behaviour, a table naming a file that moved. When nothing outside the code changed, say so on the
+`docs_changed:` line rather than leaving the step silently unperformed.
+
 
 `LIMIT_REACHED` is not set in 5.4 — it is set in 4.10.
 
 **Leaving phase 5.** There is no edge out: the phase ends by **setting a status**, not by moving. The
-status and the report are written together, and writing them is the last act of the run:
+order is: **publish (5.6), then report, then status** — and the status is last because it closes the
+run:
 
 ```bash
+# 5.6 first: the changelog entry and the documentation the change made untrue
 bugfixer state <ledger> status DONE
 bugfixer state <ledger> status PARTIAL     # only with a non-empty ## Remaining
 bugfixer state <ledger> status BLOCKED     # only with Причина: and Логи:
 ```
+
+After `DONE` the gate refuses every write to that run, so anything not published before the status
+cannot be published afterwards without reopening the ledger with `status RUNNING`. Closing a run is
+the statement that the work is finished **and** recorded.
 
 Phase 5 is the **only** phase that reaches a terminal status by finishing the work. A run still in
 phase 1 that writes `STATUS: DONE` has not finished anything: the status is refused unless the journal

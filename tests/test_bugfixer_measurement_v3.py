@@ -79,6 +79,55 @@ def _controlled() -> measurement.Measurement:
     return taken
 
 
+# --- the instrument must know when it read nothing ----------------------------
+
+
+def test_an_empty_corpus_is_refused_even_with_three_good_controls() -> None:
+    """A number computed over nothing is not a measurement, however well its controls are shaped.
+
+    Measured 2026-11-29 (TASK-088): a probe globbed the wrong directory level, read 0 transcript files
+    out of 132 sessions, and reported `session: 0`, `entries: 0` — while this module printed two red
+    controls beside the number and one control that **passed**, because it compared `[] == []`. The
+    output was indistinguishable in shape from a real result, and its conclusion was the opposite of
+    the truth.
+
+    The property the module is missing is the distinction it exists for: "no input" is not "no
+    findings". It is a property of the shipped library, so it is tested here and not in a probe.
+    """
+    taken = measurement.Measurement("a subject computed over an empty corpus")
+    taken.expect(measurement.POSITIVE, "sees what is there", expected=set(), got=set())
+    taken.expect(measurement.NEGATIVE, "misses what is absent", expected=set(), got=set())
+    taken.expect(measurement.CONTROL, "ignores a non-marker", expected=[], got=[])
+    taken.count(0, plausible=(0, 0))
+    taken.corpus(0)
+
+    problems = taken.problems()
+    assert any("corpus" in problem.lower() for problem in problems), (
+        "a measurement over an empty corpus was accepted: " + (problems or ["no problems"])
+    )
+
+
+def test_a_non_empty_corpus_does_not_bring_its_own_refusal() -> None:
+    """The negative half: the corpus check must not condemn a real measurement.
+
+    Without this, a rule written as "always refuse" would pass the test above and break every probe.
+    """
+    taken = _controlled()
+    taken.corpus(132)
+    assert taken.problems() == [], taken.problems()
+
+
+def test_never_declaring_a_corpus_is_not_the_same_as_declaring_zero() -> None:
+    """Existing measurements keep working.
+
+    A measurement that says nothing about its corpus is the state every current caller is in. Making
+    that an error would turn this fix into a rewrite of 100 probes, which is exactly what the operator
+    ruled out: the deliverable is the plugin, not the instruments.
+    """
+    taken = _controlled()
+    assert taken.problems() == [], taken.problems()
+
+
 # --- the instrument must be able to fail -------------------------------------
 
 

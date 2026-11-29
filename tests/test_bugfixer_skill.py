@@ -917,6 +917,48 @@ def test_the_skill_says_who_performs_the_transition() -> None:
     )
 
 
+def test_phase_five_publishes_before_it_closes() -> None:
+    """ST-27: a run that closes before writing the changelog cannot write it at all.
+
+    Measured 2026-11-29: phase 5 had five steps and **none** mentioned `CHANGELOG.md`. The requirement
+    lived only in the spec's invariant 49, which the agent does not read in phase 5, so the run reached
+    `STATUS: DONE` with the work unpublished — and `DONE` closes every write, so the changelog was then
+    refused, with advice to declare `BLOCKED`.
+
+    The guard is per-section and ordered: the publish step must exist **and** come before the status,
+    because a step listed after the close is a step that cannot be performed.
+    """
+    text = _skill_text()
+    phase = text[text.index("## Phase 5 — DECIDE") : text.index("## Hypothesis format")]
+    assert "5.6" in phase, "phase 5 has no publication step"
+    assert "CHANGELOG.md" in phase, "phase 5 never names the changelog it must write"
+    assert "docs_changed:" in phase, (
+        "phase 5 does not say how to record that no documentation was affected"
+    )
+    # Order: publish before the status, in both the step table and the leaving block.
+    assert phase.index("5.6") < phase.index("Leaving phase 5"), (
+        "the publication step is listed after the phase's exit"
+    )
+    leaving = phase[phase.index("Leaving phase 5") :]
+    assert "publish" in leaving.lower(), "the exit block does not say to publish first"
+    assert leaving.lower().index("publish") < leaving.index("status DONE"), (
+        "the exit block puts the status before publication — the exact defect this pins"
+    )
+
+
+def test_the_skill_does_not_send_a_finished_run_to_a_new_ledger_for_a_changelog() -> None:
+    """The refusal text told the agent to start a new ledger, and it did.
+
+    Recorded so the wording cannot come back: a closed run cannot publish, so the advice for that
+    situation is to reopen and publish, never to abandon the run's own record.
+    """
+    text = _skill_text()
+    phase = text[text.index("## Phase 5 — DECIDE") : text.index("## Hypothesis format")]
+    assert "status RUNNING" in phase, (
+        "phase 5 does not name the documented way back into a closed run"
+    )
+
+
 def test_skill_has_no_silent_fallbacks_in_its_own_instructions() -> None:
     """The skill must not tell the agent to guess when a value is missing."""
     text = _skill_text()

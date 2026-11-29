@@ -296,7 +296,7 @@ mention of a marker inside a paragraph or a table cell does not count as a recor
 | `#### Records` | 2.2, 3.5, 4.9 | heading of the list of hypothesis verdicts |
 | `Attempt <k> consumed` | 4.6 | **on its own line** |
 | `Recheck H<n> #<k>` | 4.4 | **on its own line** |
-| `Working on: H<n>` | 2.2b, 3.0q, 3.0d, 3.7, 4.9a | on its own line, **one per file** |
+| `Working on: H<n>` | 2.2b, 3.0q, 3.0d, 3.7, 4.9a | on its own line, **one per run** — in the file of the open subtask |
 | `ФАКТ (RED): <command> -> <output>` | 4.3 | on its own line |
 | `ФАКТ (GREEN): <command> -> <output>` | 4.7 | on its own line |
 | `ФАКТ (логи): <fact from the logs>` | 4.5 | on its own line |
@@ -333,6 +333,7 @@ headers `До`, `После`, `Порог`, `Вывод`, not for a marker line.
 |---|---|---|
 | 0.1 | Find `bug-fixer.project.md`: in the root, or the file the user names, or create one with `bugfixer init` + [step 0a](references/init.md) | — |
 | 0.2 | Take from the contract: where the ledger is, the full-suite command, the permitted search tools, the prohibitions | — |
+| 0.2a | **Create the task file** once the contract names its pattern: `bugfixer new <ledger> --title … --description … [--subtask …]` writes the four parts and one file per subtask | the file itself |
 | 0.3 | Clarify the task: **3–7 questions** about details and the expected result | `## Clarifications` with `Q:`/`A:` pairs |
 | 0.3a | Fewer than three answered — record what stayed unclear and which assumption was made | `Clarification gap: <question> — <assumption>` |
 | 0.4 | No answers (headless) — record the assumptions explicitly | `Assumption: <text>` |
@@ -797,8 +798,9 @@ refusal names a marker that is visibly present in the file.
 The gate does not see the edit payload and cannot work out on its own which hypothesis it belongs
 to. So the active one is named explicitly — the line `Working on: H<n>`.
 
-- **One per file.** This is a pointer, not a journal: rewrite it in place. Two lines
-  → a refusal. The history of switches stays in `### F<n>` (the `Scope` field).
+- **One per run.** This is a pointer, not a journal: rewrite it in place. It lives in the file of the
+  **open subtask** — the first `⬜` row of the main task's table; two lines **in that file** → a refusal.
+  The history of switches stays in `### F<n>` (the `Scope` field).
 - It points at an **existing** `### H<n>`; a link to nowhere → a refusal.
 - Needed to enter phase 4 and to switch hypothesis (`NEXT_IN_QUEUE`).
 - The gate checks presence and form, but **not** whether the edit matches the declared hypothesis.
@@ -868,6 +870,22 @@ is masked so that the refusal itself does not become a leak.
 **A subtask is a file.** The main task holds four parts and nothing else; the work done on one
 subtask lives in its own file, in a directory named after the task number beside the ledger —
 `<task>/ST-<k>.md`.
+
+**`bugfixer new` writes both**, so the shape is produced rather than improvised:
+
+```bash
+bugfixer new <ledger> \
+  --title "Stale cache" \
+  --description "The cache returns a stale value after an overwrite." \
+  --subtask "route the stale read" \
+  --subtask "probe the second caller"
+```
+
+`<ledger>` is a path matching the contract's `Task/bug file:` pattern — the plugin does not guess it.
+
+It writes the four parts, one file per `--subtask`, and the table rows that name them, so the gate can
+resolve the active subtask immediately. **It never replaces an existing file**: a ledger is a run's
+history. Omit every `--subtask` for a task you have not divided yet — an empty table is read as one text.
 
 | # | Part of the main task | Written by |
 |---|---|---|

@@ -31,6 +31,7 @@ if str(PLUGIN_ROOT / "lib") not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT / "lib"))
 
 from bugfixer import contract  # noqa: E402
+from bugfixer import ledger as ledger_module  # noqa: E402
 from bugfixer import readiness  # noqa: E402
 from bugfixer import rules  # noqa: E402
 
@@ -180,6 +181,35 @@ def _init(project: Path, *, force: bool) -> int:
     return EXIT_OK
 
 
+def _new(args: argparse.Namespace) -> int:
+    """Create a task ledger and its subtask files (§5.3a).
+
+    Args:
+        args: Parsed arguments.
+
+    Returns:
+        ``0`` when the files were written or already existed, ``2`` when the request was refused.
+    """
+    ledger = Path(args.ledger).expanduser()
+    subtasks = tuple(item.strip() for item in args.subtasks if item.strip())
+    try:
+        created = ledger_module.create(
+            ledger,
+            title=args.title,
+            description=args.description,
+            subtasks=subtasks,
+            dry_run=args.dry_run,
+        )
+    except ValueError as error:
+        print(f"bugfixer new: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    for entry in created:
+        print(f"{entry.path}: {entry.action}")
+    if args.dry_run:
+        print("dry run: nothing written")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and dispatch.
 
@@ -227,13 +257,35 @@ def main(argv: list[str] | None = None) -> int:
         help="project directory to inspect (default: the current directory)",
     )
 
+    new = sub.add_parser(
+        "new",
+        help="create a task ledger with its four parts and one file per subtask (§5.3a)",
+    )
+    new.add_argument("ledger", help="path of the main task file to create")
+    new.add_argument("--title", required=True, help="the task's name, for the heading")
+    new.add_argument(
+        "--description",
+        required=True,
+        help="the operator's own words, written into `## Task` verbatim",
+    )
+    new.add_argument(
+        "--subtask",
+        dest="subtasks",
+        action="append",
+        default=[],
+        help="one-line title of a subtask; repeat for each. Omitted: a ledger with no split",
+    )
+    new.add_argument("--dry-run", action="store_true", help="report without writing")
+
     for verb, script in _HOOK_MODULES.items():
         sub.add_parser(verb, help=f"delegate to hooks/{script}; arguments pass through")
     sub.add_parser("hooks", help="verify that each harness blocks when the gate denies")
 
     args = parser.parse_args(arguments)
 
-    if args.verb in {"init", "doctor"}:
+    if args.verb in {"init", "doctor", "new"}:
+        if args.verb == "new":
+            return _new(args)
         project = Path(args.project).expanduser()
         if not project.is_dir():
             print(f"bugfixer: --project {project} is not a directory", file=sys.stderr)

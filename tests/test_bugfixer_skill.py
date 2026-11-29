@@ -293,10 +293,16 @@ def test_table_form_is_named_as_wrong() -> None:
 
 
 def test_working_on_is_one_pointer() -> None:
-    """Finding D-8: a marker per switch reads as a log, and two lines are refused."""
+    """Finding D-8: a marker per switch reads as a log, and two lines are refused.
+
+    Since a subtask is a file (§5.3a), the marker is **one per run** and lives in the file of the open
+    subtask — not one per file, which would have meant one per subtask and made the multiplicity the
+    normal case.
+    """
     text = _skill_text()
     section = text[text.index("## The active hypothesis"):text.index("## Metrics")]
-    assert "One per file" in section
+    assert "One per run" in section
+    assert "open subtask" in section, "the section must say where the marker lives"
     assert "rewrite it in place" in section.lower()
     assert re.search(r"[Tt]wo lines", section), "the two-marker refusal must be stated"
 

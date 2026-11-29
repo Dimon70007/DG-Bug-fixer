@@ -80,7 +80,15 @@
         "split_economics_v3::test_the_saving_appears_as_the_work_is_divided",
         "split_economics_v3::test_a_subtask_file_is_never_larger_than_the_task_it_belongs_to",
         "split_economics_v3::test_the_subtask_list_is_the_cost_of_one_subtask",
-        "split_economics_v3::test_a_ledger_is_opened_once_per_build"
+        "split_economics_v3::test_a_ledger_is_opened_once_per_build",
+        "split_economics_v3::test_the_overhead_of_one_created_subtask_is_a_few_percent",
+        "split_economics_v3::test_a_created_ledger_pays_once_the_work_is_divided",
+        "ledger_creation_v3::test_a_ledger_is_created_with_its_four_parts",
+        "ledger_creation_v3::test_every_subtask_gets_a_file_and_a_row_in_the_table",
+        "ledger_creation_v3::test_an_existing_ledger_is_never_replaced",
+        "ledger_creation_v3::test_a_ledger_without_subtasks_is_legal",
+        "ledger_creation_v3::test_an_empty_description_is_refused",
+        "ledger_creation_v3::test_the_created_ledger_is_readable_by_the_gate"
       ]
     },
     "3": {

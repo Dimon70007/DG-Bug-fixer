@@ -21,6 +21,9 @@ Phase 4 is a loop: NEXT_IN_QUEUE (4->4) takes the next hypothesis by Rank.
 Terminals by status, not by edge: BLOCKED, LIMIT_REACHED (A = 10), DONE, PARTIAL.
 ```
 
+- **Phase 0** reads or writes the contract, then **creates the task file** with `bugfixer new`
+  (below). Clarification comes before any work: 3–7 `Q:`/`A:` pairs, or a named
+  `Clarification gap:`, or explicit `Assumption:` lines in a headless run.
 - **Phase 1** builds a failing test, an e2e test, and a full-suite baseline. No production
   code changes are allowed yet, and the task must be clarified first: 3–7 `Q:`/`A:` pairs, or
   a named `Clarification gap:`, or explicit `Assumption:` lines in a headless run.
@@ -72,6 +75,23 @@ Lookup order: `bug-fixer.project.md` in the project root, then a path you name, 
 skill **asks** and writes the file using the template. It does not guess a test command.
 See [`references/project-contract.md`](references/project-contract.md) for the template and
 two filled examples.
+
+**The task file is created, not improvised.** `bugfixer new` writes the four parts a run keeps —
+the description, the phase-1 results, the subtask list and the report — plus one file per `--subtask`
+and the table rows that name them:
+
+```bash
+bugfixer new <ledger> --title "..." --description "..." --subtask "..." --subtask "..."
+```
+
+`<ledger>` must match the contract's `Task/bug file:` pattern; the plugin does not choose it. An
+existing file is never replaced: a ledger is a run's history. Omit every `--subtask` for a task you
+have not divided yet — the gate reads an empty table as one text.
+
+**How many subtasks is your decision, not a default.** Every economics number of the split depends on
+it: measured on a ledger `bugfixer new` produced, **one subtask costs about 3% more per open** than the
+same work in one file, and **eight subtasks read about two thirds less**. A run told to split with no
+number in mind gets the cost without the saving.
 
 Validate the result with `bugfixer doctor`: it reads the file by the same rules the gate
 does, so a contract it accepts is one the gate can actually enforce. Two fields deserve a

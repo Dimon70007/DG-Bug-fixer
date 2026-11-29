@@ -27,6 +27,7 @@ The test asserts the shape of the answer, not one bench's number: `M=1` never sa
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 from typing import Final
@@ -36,6 +37,7 @@ import pytest
 import bugfixer_helpers as helpers
 
 _GATE = helpers.HOOKS / "bugfixer_gate.py"
+_ENTRY = helpers.SKILL_DIR / "bin" / "bugfixer"
 
 #: The description part of a real ledger, at the size the corpus shows (TASK-088 keeps 960 tokens in its
 #: four parts). Written out rather than borrowed, so the test does not repeat the defect it guards.
@@ -285,4 +287,97 @@ def test_the_subtask_list_is_the_cost_of_one_subtask(gate, tmp_path: Path) -> No
     assert share < 15, (
         f"a one-subtask split changes a {cost['whole']}-token ledger by {added} tokens ({share:.1f}%); "
         "the operator's estimate was 5-15% and anything near 70% would contradict the report"
+    )
+
+
+#: One unit of work with records, a results table and prose — what a subtask file really holds.
+CREATED_UNIT = (
+    "### F{n} — probe of the shared key namespace\n"
+    "| Field | Value |\n|---|---|\n"
+    "| Kind | probe |\n| Scope | H0 |\n| Outcome | REFUTED |\n\n"
+    "| Тест | Что проверяет | Метрика | До | После | Порог | Вывод |\n"
+    "|---|---|---|---|---|---|---|\n"
+    "| test_{n} | the second writer does not touch this key | duplicates | 4 | 4 | 0 | no change |\n\n"
+    "ФАКТ (логи): the mechanism is absent on this path, which is why the number did not move.\n"
+    "Bug: stable\n"
+    "Revert: app/service.py\n"
+    "NEW INFORMATION: the duplicates come from a different caller than the staleness.\n\n"
+    "## Working notes\n"
+    "Candidate fixes considered and rejected: a per-reader cache, a version counter on the whole\n"
+    "namespace, and a lock around the read. Each fails for a reason recorded above.\n\n"
+)
+
+
+def _created(project: Path, divisions: int) -> tuple[int, int]:
+    """Build a ledger with `bugfixer new`, append the work, and compare two readings.
+
+    The difference from `_ledger` above is the whole point of this test: the shape is written by the
+    plugin's own creation path, not assembled by the fixture. A number measured on a fixture survived a
+    wrong sub-file size for a day; a number measured here cannot, because the files are the ones a run
+    would actually have.
+
+    Args:
+        project: Temporary directory.
+        divisions: How many subtasks to ask for.
+
+    Returns:
+        ``(inline_tokens, per_open_tokens)``: the same work in one file, and one open after the split.
+    """
+    ledger = project / "tasks" / "TASK-700-stale-cache.md"
+    args = [
+        "new",
+        str(ledger),
+        "--title",
+        "Stale cache",
+        "--description",
+        "The cache returns a stale value after an overwrite.",
+    ]
+    for index in range(1, divisions + 1):
+        args += ["--subtask", f"part {index} of the work"]
+    built = subprocess.run(
+        [sys.executable, str(_ENTRY), *args], text=True, capture_output=True, check=False
+    )
+    assert built.returncode == 0, built.stderr
+    files = sorted((project / "tasks" / "TASK-700").glob("ST-*.md"))
+    units = [CREATED_UNIT.replace("{n}", str(index)) for index in range(1, 9)]
+    for position, path in enumerate(files):
+        path.write_text(
+            path.read_text(encoding="utf-8") + "".join(units[position::divisions]), encoding="utf-8"
+        )
+    main_text = ledger.read_text(encoding="utf-8")
+    main = _tokens(main_text)
+    start = main_text.find("| # | Subtask")
+    brief = _tokens(main_text[start : main_text.find("\n\n", start)])
+    sizes = [_tokens(path.read_text(encoding="utf-8")) for path in files]
+    inline = main - brief + sum(sizes)
+    return inline, main + max(sizes)
+
+
+def test_the_overhead_of_one_created_subtask_is_a_few_percent(tmp_path: Path) -> None:
+    """The number the retracted 70% should have been, measured on a ledger the plugin created.
+
+    At `M=1` the subtask file holds all the work, so an open reads the main task plus that file: the
+    reading is the whole work again, plus the subtask list. That is the operator's 5-15% band, and it is
+    the acceptance number ST-5 was missing.
+    """
+    inline, per_open = _created(tmp_path, divisions=1)
+    delta = (per_open - inline) / inline * 100
+    assert 0 <= delta <= 15, (
+        f"one subtask costs {delta:+.1f}% per open against the same work in one file "
+        f"({per_open} against {inline}); the expected band is 0-15% and 70% was the instrument"
+    )
+
+
+def test_a_created_ledger_pays_once_the_work_is_divided(tmp_path: Path) -> None:
+    """The mechanism, on created files: eight subtasks cost less per open than one."""
+    one_inline, one_open = _created(tmp_path / "one", divisions=1)
+    many_inline, many_open = _created(tmp_path / "eight", divisions=8)
+    one_delta = (one_open - one_inline) / one_inline * 100
+    many_delta = (many_open - many_inline) / many_inline * 100
+    assert many_delta < -50, (
+        f"eight subtasks must read far less per open than the whole work, got {many_delta:+.1f}%"
+    )
+    assert many_delta < one_delta - 50, (
+        f"and far less than one subtask, which pays {one_delta:+.1f}%: the difference between "
+        f"{one_delta:+.1f}% and {many_delta:+.1f}% is what the division of work buys"
     )

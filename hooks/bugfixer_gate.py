@@ -2175,6 +2175,11 @@ _SUBTASK_ROW_RE: Final[re.Pattern[str]] = re.compile(
     r"^\|\s*\*{0,2}(ST-[\w.]+)\*{0,2}\s*\|([^|]*)\|([^|]*)\|([^|]*)\|", re.MULTILINE
 )
 
+#: The documented status markers (§5.3a). A table is the status table only when at least one of
+#: its rows carries one: a fourth cell holding an invariant number (`52`, `43,`) belongs to a
+#: different table, however much its first cell looks like `ST-<n>` (TASK-086, measured).
+_SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⚠️", "⬜", "⏭", "❌"})
+
 #: Markers that mean "the gate may treat this sub-task as closed". Everything else is open.
 _CLOSED_SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⏭", "❌"})
 
@@ -2212,6 +2217,11 @@ def parse_subtasks(text: str) -> list[SubtaskStatus]:
     records only. Measured on ``TASK-086``: its hypotheses and sub-tasks exist only as rows, and
     the gate saw none of them.
 
+    A row is a status row only inside a block whose fourth cell carries a documented marker
+    somewhere. ``TASK-086`` also has a table of *which invariant a change produced*, whose first
+    cell is ``**ST-20**`` and whose fourth is ``52``: matching on the first cell alone read that
+    table as the status table, reported ``ST-20`` twice and complained about the invariant number.
+
     Args:
         text: Full ledger contents.
 
@@ -2219,20 +2229,23 @@ def parse_subtasks(text: str) -> list[SubtaskStatus]:
         Rows in file order; empty when the ledger has no such table.
     """
     found: list[SubtaskStatus] = []
-    for match in _SUBTASK_ROW_RE.finditer(text):
-        title = match.group(2).strip().strip("*")
-        cell = match.group(4).strip()
-        if not cell or set(cell) <= {"-", ":", " "}:
+    for block in re.split(r"\n[ \t]*\n", text):
+        matches = list(_SUBTASK_ROW_RE.finditer(block))
+        cells = [match.group(4).strip() for match in matches]
+        if not any(cell.startswith(marker) for cell in cells for marker in _SUBTASK_MARKERS):
             continue
-        marker, _, rest = cell.partition(" ")
-        found.append(
-            SubtaskStatus(
-                id=match.group(1),
-                title=title,
-                marker=marker,
-                text=rest.strip().strip("*").strip(),
+        for match, cell in zip(matches, cells):
+            if not cell or set(cell) <= {"-", ":", " "}:
+                continue
+            marker, _, rest = cell.partition(" ")
+            found.append(
+                SubtaskStatus(
+                    id=match.group(1),
+                    title=match.group(2).strip().strip("*"),
+                    marker=marker,
+                    text=rest.strip().strip("*").strip(),
+                )
             )
-        )
     return found
 
 

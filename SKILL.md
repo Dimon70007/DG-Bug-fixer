@@ -465,10 +465,14 @@ than re-probing the obvious version.
 
 ## Phase 3 — RESEARCH
 
+**Read the working subtask, not every subtask.** Phase 3 and phase 4 work on one subtask: run
+`bugfixer read <ledger> phase4` instead of opening the ledger and its files — it prints the main task whole and
+the **active** subtask's file in full, and nothing of the others. Measured on real ledgers: 6 516 tokens against
+83 967 for every sub-file of the same task (92%).
+
 **The entry determines the branch.** Arrived via `DEEPEN_SAME` → only **3.0d**. Arrived via
 `ALREADY_TRIED` / `QUEUE_EXHAUSTED` → **3.0q**, then 3.1…3.7. The two must not be mixed: otherwise
-"there is an unproven one → straight to 4" leads to somebody else's hypothesis and the deepening
-disappears.
+"there is an unproven one → straight to 4" leads to somebody else's hypothesis and the deepeningdisappears.
 
 | Step | Action | Record |
 |---|---|---|
@@ -597,6 +601,12 @@ not carry a `Revert:`. At `A` = 10 no edge opens: write `STATUS: LIMIT_REACHED` 
 (step 4.10).
 
 ## Phase 5 — DECIDE (only after `CONFIRMED`)
+
+**Read the records, not the history.** Run `bugfixer read <ledger> phase5` before checking the criteria: it
+prints the main task whole and every sub-file's **record blocks** (`### H<n>` / `### F<n>` kept whole, results
+tables with their rows, and any `ФАКТ (…)` line written outside a block). Measured on every record-carrying file
+in the repository: **77.5%** of a ledger is prose the decision never reads. The main task is printed whole because
+`## Report` and `## Remaining` live there, outside every record.
 
 | Step | Action | Record |
 |---|---|---|

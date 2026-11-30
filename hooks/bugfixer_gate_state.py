@@ -174,6 +174,52 @@ FORMAT_CLASSES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
 #: Index of the field-table header in :data:`FORMAT_CLASSES`; the walk needs the table's first line by name.
 _FIELD_HEADER: Final[int] = 3
 
+#: A record block: `### H<n>` / `### F<n>` up to the next level-2/3 heading. The same shape `parse_records` uses,
+#: so a block kept by the filter is exactly a block a reader parses.
+_RECORD_BLOCK_RE: Final[re.Pattern[str]] = re.compile(
+    r"^### (?:H|F)\d+\s+—.*?(?=^#{2,3} |\Z)", re.MULTILINE | re.DOTALL
+)
+
+#: An evidence line, wherever it is written: the five literal evidence markers the gate already matches, joined.
+#: Built from those constants rather than written as a sixth literal — a new `ФАКТ (` pattern in this module would
+#: be a marker the language audit has to publish, and this is not a marker but the set of them.
+_EVIDENCE_RE: Final[re.Pattern[str]] = re.compile(
+    M + r"(?:" + "|".join(
+        re.escape(marker)
+        for marker in ("ФАКТ (RED):", "ФАКТ (GREEN):", "ФАКТ (логи):", "ФАКТ (дельта):", "ФАКТ (регрессия):")
+    ) + ")",
+    re.MULTILINE,
+)
+
+
+def record_blocks(text: str) -> str:
+    """The record blocks of one fragment plus every evidence line written outside one, all whole.
+
+    Whole is the point: a report quotes the results table's rows and rests on the reasoning inside a record, so
+    this is the unit the decision reads — unlike :func:`filter_record_text`, which keeps line classes and drops
+    rows because phase 2 only needs two answers.
+
+    **Why the orphan evidence lines are kept although the corpus has none.** `probes/st7_plans_by_phase.py`
+    measured **zero** `ФАКТ` lines outside a record in ten record-carrying files, so `records+fact` costs exactly
+    what `records` costs there — the insurance is free, and without it a probe that wrote `ФАКТ (GREEN):` after
+    a `##` heading would have its evidence dropped and `PROVEN` would refuse a run that is actually green.
+
+    Args:
+        text: One fragment.
+
+    Returns:
+        The blocks in reading order, then the orphan evidence lines; empty when there is neither.
+    """
+    blocks = [match.group(0).rstrip() for match in _RECORD_BLOCK_RE.finditer(text)]
+    spans = [(match.start(), match.end()) for match in _RECORD_BLOCK_RE.finditer(text)]
+    orphans = [
+        match.group(0).strip()
+        for match in _EVIDENCE_RE.finditer(text)
+        if not any(start <= match.start() < end for start, end in spans)
+    ]
+    parts = ["\n\n".join(blocks), "\n".join(orphans)]
+    return "\n\n".join(part for part in parts if part)
+
 
 def phase2_line_classes() -> tuple[tuple[str, re.Pattern[str]], ...]:
     """The line classes the phase-2 filter keeps, by name.

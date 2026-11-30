@@ -2111,6 +2111,77 @@ def distill_phase2(text: "str | LedgerTexts") -> str:
     return "\n\n".join(parts)
 
 
+def distill_phase4(text: "str | LedgerTexts") -> str:
+    """The text a working read needs: the main task whole, and the **active** subtask's file in full.
+
+    The operator's point of 2026-11-30 03:19: *«мы на каждом прогоне фазы 4 должны читать вместо всех задач и
+    подзадач только выбранную подзадачу»*. Nothing is filtered here — a working read needs the prose it is
+    working on — the saving is the files the run does **not** open.
+
+    Args:
+        text: Ledger contents, or the main task plus its sub-files.
+
+    Returns:
+        One string: the main task, then the active sub-file.
+
+    Raises:
+        UnreadableSubtaskError: When the active sub-file could not be read.
+        NoOpenSubtaskError: When the ledger is split and no row is open.
+        AmbiguousSubtaskError: When more than one row claims to be in work.
+    """
+    if isinstance(text, str):
+        return text
+    if not text.is_split:
+        return text.main.text
+    active = text.require_active()
+    if active.unreadable:
+        raise UnreadableSubtaskError(
+            f"cannot read the sub-task file {active.label} ({active.path}), which is the one this run "
+            "works on. Fix its permissions or remove it from the task folder — a working read of an "
+            "empty file would say the subtask has no work."
+        )
+    return f"{text.main.text}\n\n{active.text}"
+
+
+def distill_phase5(text: "str | LedgerTexts") -> str:
+    """The text the decision needs: the main task whole, and every sub-file's **record blocks**, whole.
+
+    Measured (`probes/st7_plans_by_phase.py`, ten record-carrying files): **77%** of a ledger is prose outside a
+    record, and **zero** evidence lines sit outside a record — so the simpler plan wins over one that also
+    carried orphan `ФАКТ` lines, and the second candidate is not implemented.
+
+    What it keeps that the phase-2 filter drops: the **results-table rows**, because the report quotes numbers,
+    and the prose *inside* a record, because it is the reasoning the verdict rests on.
+
+    Args:
+        text: Ledger contents, or the main task plus its sub-files.
+
+    Returns:
+        One string: the main task, then each sub-file's record blocks in reading order.
+
+    Raises:
+        UnreadableSubtaskError: When a sub-file exists and could not be read.
+        NoOpenSubtaskError: When the ledger is split and no row is open.
+        AmbiguousSubtaskError: When more than one row claims to be in work.
+    """
+    if isinstance(text, str):
+        return text
+    if not text.is_split:
+        return text.main.text
+    for fragment in text.subfiles:
+        if fragment.unreadable:
+            raise UnreadableSubtaskError(
+                f"cannot read the sub-task file {fragment.label} ({fragment.path}), so the decision "
+                "cannot see whether its evidence is there. An unreadable file is not a file without "
+                "evidence: fix its permissions or remove it from the task folder."
+            )
+    text.require_active()
+    blocks = _state_module().record_blocks
+    parts = [text.main.text]
+    parts.extend(blocks(fragment.text) for fragment in text.subfiles)
+    return "\n\n".join(part for part in parts if part.strip())
+
+
 def count_rechecks(text: str, hypothesis: str) -> int:
     """Count re-runs of one hypothesis's target tests.
 

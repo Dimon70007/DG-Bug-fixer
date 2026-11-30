@@ -216,6 +216,8 @@ def _init(project: Path, *, force: bool) -> int:
 #: The read plans the verb can print. A phase names one; an unknown name is a refusal, not a whole-file read.
 READ_PLANS: Final[dict[str, str]] = {
     "phase2": "the main task whole, every sub-file reduced to its record format",
+    "phase4": "the main task whole, and the active subtask's file in full",
+    "phase5": "the main task whole, and every sub-file's record blocks",
 }
 
 
@@ -247,9 +249,14 @@ def _read(args: argparse.Namespace) -> int:
         return EXIT_REFUSED
 
     gate = _hook_module("gate")
+    distill = {
+        "phase2": gate.distill_phase2,
+        "phase4": gate.distill_phase4,
+        "phase5": gate.distill_phase5,
+    }[args.plan]
     try:
         texts = gate.ledger_texts(ledger)
-        print(gate.distill_phase2(texts))
+        print(distill(texts))
     except (gate.NoOpenSubtaskError, gate.AmbiguousSubtaskError, gate.UnreadableSubtaskError) as refusal:
         print(f"bugfixer read: {refusal}", file=sys.stderr)
         return EXIT_REFUSED

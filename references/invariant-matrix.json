@@ -114,7 +114,18 @@
         "read_verb_v3::test_an_inline_ledger_is_printed_whole",
         "read_verb_v3::test_an_unknown_phase_is_refused_with_the_known_one",
         "read_verb_v3::test_an_all_closed_table_is_a_refusal",
-        "read_verb_v3::test_two_in_work_rows_are_a_refusal"
+        "read_verb_v3::test_two_in_work_rows_are_a_refusal",
+        "read_plans_v3::test_phase4_prints_the_active_subtask_in_full",
+        "read_plans_v3::test_phase4_keeps_the_main_task_whole",
+        "read_plans_v3::test_phase4_follows_the_marker_and_not_the_file_order",
+        "read_plans_v3::test_phase4_is_cheaper_than_every_subtask",
+        "read_plans_v3::test_phase5_keeps_the_results_table_rows",
+        "read_plans_v3::test_phase5_drops_the_prose_outside_records",
+        "read_plans_v3::test_phase5_reads_every_subtask_not_only_the_active_one",
+        "read_plans_v3::test_phase5_decides_the_same_as_the_whole_text",
+        "read_plans_v3::test_phase5_keeps_the_green_run_and_the_regression_order",
+        "read_plans_v3::test_every_plan_refuses_an_all_closed_table",
+        "read_plans_v3::test_every_plan_refuses_two_in_work_rows"
       ]
     },
     "3": {
@@ -429,7 +440,8 @@
         "secret_repair_v3::test_the_ledger_itself_is_a_record",
         "skill::test_the_reader_table_excludes_secrets_explicitly",
         "phase2_without_prose_v3::test_an_unreadable_sub_file_refuses_before_the_filter",
-        "read_verb_v3::test_an_unreadable_sub_file_is_a_refusal_naming_the_file"
+        "read_verb_v3::test_an_unreadable_sub_file_is_a_refusal_naming_the_file",
+        "read_plans_v3::test_every_plan_refuses_an_unreadable_sub_file"
       ]
     },
     "27": {

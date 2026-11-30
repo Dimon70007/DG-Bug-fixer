@@ -151,7 +151,7 @@
       ]
     },
     "3": {
-      "text": "`A` = 10 → `LIMIT_REACHED`; the 11th `Attempt` is rejected",
+      "text": "`A` = 10 → `LIMIT_REACHED` (journal advances to phase 5 atomically with the status); the 11th `Attempt` is rejected",
       "tests": [
         "fsm::test_cap_reached_refuses_both_4_to_3_edges",
         "fsm::test_limit_reached_is_a_valid_status",
@@ -163,7 +163,12 @@
         "limits_v3::test_a_reset_with_no_reason_is_refused",
         "limits_v3::test_a_reset_with_a_placeholder_reason_is_refused",
         "limits_v3::test_a_ledger_quoting_the_rule_does_not_reset_itself",
-        "limits_v3::test_an_operator_reset_with_a_real_reason_still_works"
+        "limits_v3::test_an_operator_reset_with_a_real_reason_still_works",
+        "limit_reached_phase5_v3::test_limit_reached_status_write_advances_to_phase_5_atomically",
+        "limit_reached_phase5_v3::test_attempt_cap_allows_limit_reached_transition",
+        "limit_reached_phase5_v3::test_torn_limit_reached_status_without_advance_is_repaired",
+        "limit_reached_phase5_v3::test_report_write_allowed_after_limit_reached_transition",
+        "limit_reached_phase5_v3::test_denied_limit_reached_write_leaves_journal_phase_unchanged"
       ]
     },
     "4": {
@@ -280,7 +285,8 @@
         "gate::test_partial_does_not_override_a_terminal_status",
         "gate::test_production_writes_stay_denied_outside_phase_4",
         "reopen_v3::test_the_changelog_refusal_names_the_reopen_not_a_new_ledger",
-        "reopen_v3::test_the_code_refusal_is_unchanged"
+        "reopen_v3::test_the_code_refusal_is_unchanged",
+        "limit_reached_phase5_v3::test_code_edit_still_refused_at_limit_reached"
       ]
     },
     "14": {
@@ -366,7 +372,8 @@
       "text": "`STATUS:` and `## Report` are written together; a status without a report → `deny`",
       "tests": [
         "terminal_fields_v3::test_report_heading_copied_from_the_spec_is_accepted",
-        "terminal_fields_v3::test_status_without_a_report_names_the_report"
+        "terminal_fields_v3::test_status_without_a_report_names_the_report",
+        "limit_reached_phase5_v3::test_report_heading_with_em_dash_qualifier_counts"
       ]
     },
     "20": {
@@ -1065,6 +1072,18 @@
         "privilege_v3::test_escalation_is_refused",
         "privilege_v3::test_the_refusal_tells_the_operator_what_to_do"
       ]
+    },
+    "56": {
+      "text": "**A large file is read by range, not whole.** A Read tool call that names a file of more than 400 lines and carries neither `offset` nor `limit` → `deny` with `verdict_of: whole-file-read`, naming `bugfixer read` or a ranged Read. Not a token ceiling: 400 is the first adopted N from TASK-091. Shell `cat`/`sed` whole-file reads are out of scope for this invariant",
+      "tests": []
+    },
+    "57": {
+      "text": "**After mirror, the run's ledger is under `.dg_bug_fixer`.** When `.dg_bug_fixer/tasks/<id>/main.md` exists for a user task file, discovery prefers that mirror, and a Write/StrReplace into the user task file → `deny` with `verdict_of: mirrored-user-file`. The Fix is `bugfixer mirror … --brief-report`. Phases 1–5 write only under the mirror",
+      "tests": [
+        "mirror_v3::test_discovery_prefers_mirror_main_when_present",
+        "mirror_v3::test_write_to_user_file_refused_when_mirror_exists",
+        "mirror_v3::test_advance_2_to_3_on_mirror_main_refuses_when_user_file_changed"
+      ]
     }
   },
   "support": {
@@ -1277,6 +1296,38 @@
         "reread_measurement_v3::test_the_correct_level_is_read_and_a_wrong_one_is_not",
         "reread_measurement_v3::test_the_tool_call_bound_is_read_from_the_transcript_shape",
         "reread_measurement_v3::test_the_entry_counter_ignores_other_plugins_skills"
+      ]
+    },
+    "TASK-091 (token forensics: mirror, selective read, quote refusals, LIMIT_REACHED→phase 5, measure-only cost)": {
+      "tests": [
+        "limit_reached_phase5_v3::test_frozen_ledger_is_retired_from_discovery",
+        "mirror_v3::test_phase1_mirrors_existing_ledger_without_rewriting_user_file",
+        "mirror_v3::test_mirror_is_idempotent_when_user_file_unchanged",
+        "mirror_v3::test_mirror_check_detects_user_edit",
+        "mirror_v3::test_mirror_preserves_finding_heading_multiset",
+        "mirror_v3::test_write_back_appends_brief_section",
+        "refusal_quotes_v3::test_every_deny_message_quotes_invariant_sentence_from_spec",
+        "refusal_quotes_v3::test_deny_appends_rule_and_fix_lines",
+        "refusal_quotes_v3::test_every_verdict_of_has_an_invariant_quote",
+        "whole_file_read_v3::test_whole_file_read_of_large_file_is_refused_naming_bugfixer_read",
+        "whole_file_read_v3::test_ranged_read_of_large_file_is_allowed",
+        "whole_file_read_v3::test_small_whole_file_read_is_allowed",
+        "cost_counters_v3::test_cost_reports_counters_without_refusing_on_count",
+        "cost_counters_v3::test_high_call_count_does_not_refuse_a_write",
+        "mirror_v3::test_advance_1_to_2_refuses_when_broken_links_lack_a_mirror",
+        "mirror_v3::test_advance_2_to_3_refuses_when_user_file_changed_after_mirror",
+        "mirror_v3::test_advance_2_to_3_is_silent_when_links_resolve",
+        "whole_file_read_v3::test_whole_file_read_skips_non_file_and_empty_path",
+        "whole_file_read_v3::test_quoted_refusal_passthrough_without_registered_quote",
+        "mirror_v3::test_mirror_subtask_links_resolve_beside_main"
+      ]
+    },
+    "TASK-092 (remediations: LIMIT_REACHED atomicity, safe remirror, enforce mirror ledger, quote integrity, mirror edges, live smoke)": {
+      "tests": [
+        "mirror_v3::test_remirror_preserves_live_main_findings",
+        "mirror_v3::test_subtask_path_for_id_does_not_confuse_st1_with_st10",
+        "refusal_quotes_v3::test_rule_quotes_use_semantically_owned_invariant_numbers",
+        "st092_live_smoke_v3::test_st092_live_smoke_probe_writes_cost_log"
       ]
     }
   }

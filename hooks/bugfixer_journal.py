@@ -176,9 +176,20 @@ def state_of(ledger: Path) -> dict[str, Any]:
             transitions.append(record)
             if record.get("hypothesis"):
                 hypothesis = str(record["hypothesis"])
+            # TASK-091 ST-6 option C: the attempt cap is one record that carries both the
+            # phase transition and ``STATUS: LIMIT_REACHED``.
+            if record.get("status"):
+                status = str(record["status"])
         elif kind in {"status", "end"}:
             if record.get("status"):
                 status = str(record["status"])
+            # TASK-091 ST-6 torn repair: only ``STATUS: LIMIT_REACHED`` may carry ``to`` on a
+            # status/end row. Any other status+to must not promote the phase (review follow-up).
+            if str(record.get("status") or "") == "LIMIT_REACHED":
+                target = record.get("to")
+                if target in (1, 2, 3, 4, 5):
+                    phase = int(target)
+                    transitions.append(record)
         elif kind == "verdict":
             if record.get("hypothesis"):
                 hypothesis = str(record["hypothesis"])

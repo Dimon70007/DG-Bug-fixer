@@ -757,6 +757,16 @@ the window: hook configuration is read when a window opens, not when a chat star
   baseline. The one recorded run (above) is a demonstration, not a controlled comparison.
 - **Assumes a task file exists.** It needs somewhere to write findings. Projects tracked only
   in an external issue tracker need a local file convention first.
+- **Cannot shorten chat prose.** The largest measured context cost is the assistant's own
+  text (TASK-091 ST-1). The plugin refuses patterns (mirror, selective read, quoted refusals);
+  it does not rewrite how much the agent writes in the conversation.
+- **No token or call ceiling.** Cost counters (`bugfixer state … cost`) measure only; a high
+  count never refuses a tool call (TASK-091 ST-5).
+- **Shell can still whole-file-read.** The 400-line Read refuse (invariant 56) covers Read /
+  `read_file` tools only — not `cat` / `sed` via Shell (TASK-092 ST-5 documented limit).
+- **Mirror does not migrate old findings.** `bugfixer mirror` builds a fresh working ledger
+  from `## Task` + the subtask table; `### F*` already only on the user file stay there
+  (intentional — findings are written during the run under `.dg_bug_fixer/`).
 
 These are the honest limits. Each is a candidate for a hook, a script, or a test — some are now
 enforced, and the rest are listed rather than implied.

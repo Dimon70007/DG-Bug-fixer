@@ -278,6 +278,10 @@ def task_directory(ledger: Path) -> Path:
     Returns:
         The directory; it may not exist.
     """
+    # Mirror ledger (TASK-091): ``.dg_bug_fixer/tasks/<id>/main.md`` — sub-files sit *beside*
+    # ``main.md``, not under a nested ``main/`` directory named after the stem.
+    if ledger.name == "main.md" and ".dg_bug_fixer" in ledger.resolve().parts:
+        return ledger.parent
     match = re.match(r"(TASK-\d+(?:\.\d+)*)", ledger.stem)
     return ledger.parent / (match.group(1) if match else ledger.stem)
 

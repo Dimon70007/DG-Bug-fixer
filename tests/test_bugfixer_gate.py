@@ -219,18 +219,18 @@ def test_partial_is_terminal_for_the_automaton(gate, project: Path) -> None:
 
 
 def test_limit_reached_denies_writes(gate, project: Path) -> None:
-    """``A = 10`` has no terminal but this one, so it must actually stop work.
+    """``LIMIT_REACHED`` enters phase 5 (TASK-091 ST-6 C); production code stays refused.
 
-    The refusal names the missing `## Report` first, because step 4.10 writes the status **and**
-    the report together (invariant 19) — a cap with no report is a stop nobody can audit. What
-    matters here is that the run is over, which both refusals say.
+    Tests remain writable (they are the instrument). The cap stops *work on the bug*, not
+    recording evidence — so this assertion targets ``src/``, not ``tests/``.
     """
     project.write_text(
         "## Task\nx\n\nSTATUS: LIMIT_REACHED\n\n## Report\nИтог: cap reached\n", encoding="utf-8"
     )
-    verdict = _verdict(gate, project, "write", {"file_path": "tests/a.py"})
+    jrnl.set_phase(project, 5, status="LIMIT_REACHED")
+    verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
     assert not verdict.allow
-    assert "LIMIT_REACHED" in verdict.reason
+    assert verdict.verdict_of in {"phase-ban", "terminal-status"}
 
 
 def test_unknown_status_is_denied_not_read_as_running(gate, project: Path) -> None:

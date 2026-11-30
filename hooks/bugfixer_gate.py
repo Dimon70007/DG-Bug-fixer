@@ -165,7 +165,12 @@ _LOGS_RE: Final[re.Pattern[str]] = re.compile(_PREFIX + r"Логи:[ \t]*(\S[^\n
 #: The ``## Report`` section (invariant 19). The spec's marker table writes it as
 #: ``## Report (§7 fields)``, so a parenthetical suffix is allowed: the heading name is what
 #: matters, and an agent transcribing the table must not be refused for the annotation.
-_REPORT_RE: Final[re.Pattern[str]] = re.compile(r"^##[ \t]+Report(?:[ \t]*\([^)]*\))?[ \t]*$", re.MULTILINE)
+#: Em-dash / en-dash / hyphen qualifiers (`## Report — ST-1, 2026-11-30`) are the shape
+#: TASK-090 wrote ten times; a parenthetical suffix remains allowed (CR-33a / TASK-091 ST-6).
+_REPORT_RE: Final[re.Pattern[str]] = re.compile(
+    r"^##[ \t]+Report(?:[ \t]*\([^)]*\)|[ \t]+[—–\-].*)?[ \t]*$",
+    re.MULTILINE,
+)
 
 #: The ``## Remaining`` section (invariant 28). The spec's marker table writes it as
 #: ``## Remaining: <list>``, where ``<list>`` is the placeholder for the handover list;
@@ -1109,6 +1114,192 @@ def _allow(note: str = "") -> Verdict:
     return Verdict(allow=True)
 
 
+#: TASK-091 ST-7: every ``verdict_of`` quotes one invariant sentence from the spec.
+#: The sentence must appear verbatim in ``docs/bug-fixer-v3-spec.md`` (tested).
+RULE_QUOTES: Final[dict[str, tuple[int, str, str]]] = {
+    "outside-project": (
+        43,
+        "Write only inside the open project.",
+        "Keep temporary files inside the project (`logs/` or the contract's Raw dumps).",
+    ),
+    "inline-script": (
+        51,
+        "An inline script is refused unconditionally, and the exit is named.",
+        "Write `probes/<name>.py` (new file), then `python3 probes/<name>.py`.",
+    ),
+    "phase-ban": (
+        53,
+        "In phase 4 the gate traces two things: secrets and the project boundary.",
+        "Advance to phase 4 with a named hypothesis, or set `Phase gate: off` for tooling.",
+    ),
+    "attempt-cap": (
+        3,
+        "`A` = 10 → `LIMIT_REACHED` (journal advances to phase 5 atomically with the status); the 11th `Attempt` is rejected",
+        "Write `STATUS: LIMIT_REACHED` — that enters phase 5 where the report is written.",
+    ),
+    "terminal-status": (
+        54,
+        "A finished status is written by a phase that ran.",
+        "Do not edit production code on a finished run; reopen via the documented path if needed.",
+    ),
+    "terminal-phase": (
+        54,
+        "A finished status is written by a phase that ran.",
+        "Advance to phase 5 first (`bugfixer state <ledger> advance 5 --edge PROVEN --evidence …`).",
+    ),
+    "terminal-field": (
+        19,
+        "`STATUS:` and `## Report` are written together; a status without a report → `deny`",
+        "Add the missing `## Report` (or `## Remaining` / blocked fields) in the same ledger write.",
+    ),
+    "secret-in-record": (
+        26,
+        "What is forbidden is writing a secret, not access to the files it lives in",
+        "Remove the secret from the ledger/records, then retry the status write.",
+    ),
+    "journal-write": (
+        33,
+        "The runtime writes the journal, not the agent.",
+        "Use `bugfixer state <ledger> advance <phase> --evidence <why>`.",
+    ),
+    "privilege-escalation": (
+        55,
+        "Privilege escalation is refused by the gate, in every phase, whatever the call does with it.",
+        "Print the privileged command for the operator; do not run sudo/su/doas/pkexec/runuser.",
+    ),
+    "changelog-evidence": (
+        49,
+        "`CHANGELOG.md` — only after proof.",
+        "Record `ФАКТ (GREEN):` and `tested: <n>%` (or docs_changed/tests_changed) before the entry.",
+    ),
+    "table-form": (
+        17,
+        "Every marker from §4 has a writer step.",
+        "Write `Attempt N consumed` on its own line, not inside a table cell.",
+    ),
+    "fail-closed": (
+        0,
+        "Something not understood is not a \"no\".",
+        "Fix the unreadable state (payload, ledger, journal) and retry.",
+    ),
+    "no-ledger": (
+        37,
+        "No contract — no gate.",
+        "Run `bugfixer init` / create the task file matching the contract pattern.",
+    ),
+    "legacy-ledger": (
+        17,
+        "Every marker from §4 has a writer step.",
+        "Migrate the ledger to the 3.0 shape (`### H<n>`, `### F<n>`) or start a new task.",
+    ),
+    "unreadable-status": (
+        15,
+        "An unreadable `STATUS:` → `deny`, not \"probably `RUNNING`\"",
+        "Set `STATUS:` to one of RUNNING, DONE, PARTIAL, LIMIT_REACHED, BLOCKED.",
+    ),
+    "unreadable-payload": (
+        0,
+        "Something not understood is not a \"no\".",
+        "Send a parseable hook payload with tool name and arguments.",
+    ),
+    "unreadable-command": (
+        0,
+        "Something not understood is not a \"no\".",
+        "Pass a readable shell command string; do not leave the command empty.",
+    ),
+    "unknown-tool": (
+        52,
+        "The payload decides, the tool's name only helps.",
+        "Use a tool whose payload names a path, command, or selector the gate can classify.",
+    ),
+    "counter-reset": (
+        54,
+        "A finished status is written by a phase that ran.",
+        "Fix the counter-reset line shape, or write `STATUS: LIMIT_REACHED` at the cap.",
+    ),
+    "whole-file-read": (
+        56,
+        "A large file is read by range, not whole.",
+        "Pass `offset`/`limit`, or run `bugfixer read <ledger> <plan>` / `bugfixer read --symbol <name>`.",
+    ),
+    "mirrored-user-file": (
+        57,
+        "After mirror, the run's ledger is under `.dg_bug_fixer`.",
+        "Use `bugfixer mirror <user-file> --brief-report --subtask ST-k --verdict \"…\" "
+        "--full-report <mirror-ST-file>`; write findings only under the mirror.",
+    ),
+}
+
+#: TASK-091 ST-4: refuse a Read with no offset when the file has more than this many lines.
+WHOLE_FILE_LINE_CAP: Final[int] = 400
+
+
+def _whole_file_read_problem(
+    tool: str, args: dict[str, Any], ledger: Path
+) -> str | None:
+    """Refuse a whole-file Read of a large file (TASK-091 ST-4).
+
+    Args:
+        tool: Lowercased tool name.
+        args: Tool arguments.
+        ledger: Active ledger (for project root).
+
+    Returns:
+        Refusal text, or ``None`` when the call is allowed.
+    """
+    if tool in _SHELL_TOOLS:
+        return None
+    name = tool.lower().replace("-", "_")
+    # Cursor's Read, and common aliases — not every tool whose name merely contains "read".
+    if name not in {"read", "read_file", "readfile"}:
+        return None
+    if args.get("offset") is not None or args.get("limit") is not None:
+        return None
+    raw = args.get("path") or args.get("file_path") or args.get("target_file")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    candidate = Path(raw.strip().strip("\"'`")).expanduser()
+    if not candidate.is_absolute():
+        candidate = _project_of(ledger) / candidate
+    if not candidate.is_file():
+        return None
+    try:
+        line_count = sum(1 for _ in candidate.open(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
+    if line_count <= WHOLE_FILE_LINE_CAP:
+        return None
+    return (
+        f"whole-file Read of {candidate.name} ({line_count} lines) without offset/limit. "
+        f"Files over {WHOLE_FILE_LINE_CAP} lines must be read by range "
+        f"(`offset`/`limit`) or via `bugfixer read <ledger> <plan>` / "
+        f"`bugfixer read --symbol <name>` (TASK-091 ST-4)."
+    )
+
+
+def _quoted_refusal(reason: str, *, verdict_of: str) -> str:
+    """Append Rule / Fix lines when a quote is registered for ``verdict_of`` (ST-7).
+
+    Args:
+        reason: What the call did / why it is refused.
+        verdict_of: Stable rule id.
+
+    Returns:
+        Refusal text including the quote when one exists.
+    """
+    quote = RULE_QUOTES.get(verdict_of)
+    if quote is None:
+        return reason
+    if "Rule (invariant" in reason and "\nFix:" in reason:
+        return reason
+    number, sentence, fix = quote
+    return (
+        f"{reason.rstrip()}\n"
+        f"Rule (invariant {number}): \"{sentence}\"\n"
+        f"Fix: {fix}"
+    )
+
+
 def _deny(reason: str, *, verdict_of: str) -> Verdict:
     """Return a deny verdict with an actionable reason.
 
@@ -1121,7 +1312,11 @@ def _deny(reason: str, *, verdict_of: str) -> Verdict:
     Returns:
         A denying :class:`Verdict`.
     """
-    return Verdict(allow=False, reason=reason, verdict_of=verdict_of)
+    return Verdict(
+        allow=False,
+        reason=_quoted_refusal(reason, verdict_of=verdict_of),
+        verdict_of=verdict_of,
+    )
 
 
 def _fail_closed(message: str) -> NoReturn:
@@ -1569,6 +1764,7 @@ _RETIRED_PHRASES: Final[tuple[str, ...]] = (
     "closed as not-actual",
     "no fix will be made",
     "withdrawn",
+    "frozen",
 )
 
 
@@ -1586,10 +1782,101 @@ def ledger_is_retired(text: str) -> bool:
         ``True`` when one of the opening lines begins with a retirement phrase.
     """
     for line in text.splitlines()[:_RETIRED_HEADER_LINES]:
-        cleaned = line.strip().lstrip("⛔⏸⏹✅❌⚠ ").lstrip("*").strip().lower()
+        # Blockquote / list markers (`> ⛔ FROZEN …`) are the shape TASK-090 used; strip them
+        # the same way Phase-gate-off does, so a frozen ledger does not win discovery (CR-33c).
+        cleaned = line.strip().lstrip("⛔⏸⏹✅❌⚠>*_- ").lstrip("*").strip().lower()
         if any(cleaned.startswith(phrase) for phrase in _RETIRED_PHRASES):
             return True
     return False
+
+
+def _mirror_module():
+    """Import ``bugfixer.mirror`` with the plugin ``lib/`` on ``sys.path`` when needed."""
+    try:
+        from bugfixer import mirror as mirror_module
+    except ImportError:
+        lib = Path(__file__).resolve().parents[1] / "lib"
+        if str(lib) not in sys.path:
+            sys.path.insert(0, str(lib))
+        from bugfixer import mirror as mirror_module
+    return mirror_module
+
+
+def _mirror_ledger_if_present(user_ledger: Path, *, project_root: Path) -> Path | None:
+    """Return ``.dg_bug_fixer/tasks/<id>/main.md`` when that mirror exists (TASK-092 ST-3).
+
+    Args:
+        user_ledger: Candidate from the contract glob (usually ``tasks/TASK-*.md``).
+        project_root: Project root used for mirror layout.
+
+    Returns:
+        Mirror ``main.md``, or ``None`` when no mirror has been built yet.
+    """
+    mirror_module = _mirror_module()
+    task_id = mirror_module.task_id_of(user_ledger)
+    main = mirror_module.mirror_root(project_root, task_id) / "main.md"
+    if main.is_file():
+        return main.resolve()
+    # Also try discovery from the user file's own project root (subdir contracts).
+    alt = mirror_module.mirror_root(mirror_module._project_of(user_ledger), task_id) / "main.md"
+    if alt.is_file():
+        return alt.resolve()
+    return None
+
+
+def _mirrored_user_file_write_problem(
+    tool: str, args: dict[str, Any], ledger: Path
+) -> str | None:
+    """Refuse non-brief writes to the user task file once a mirror exists (TASK-092 ST-3).
+
+    ``bugfixer mirror --brief-report`` is a CLI verb (shell), not a Write/StrReplace into the
+    user file by the agent — those tool writes are what this refuses.
+
+    Args:
+        tool: Lowercased tool name.
+        args: Tool arguments.
+        ledger: Active ledger (often already the mirror).
+
+    Returns:
+        Refusal text, or ``None`` when the write may proceed.
+    """
+    if tool in _SHELL_TOOLS:
+        return None
+    raw = args.get("path") or args.get("file_path") or args.get("target_file")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    target = Path(raw.strip().strip("\"'`")).expanduser()
+    if not target.is_absolute():
+        target = _project_of(ledger) / target
+    try:
+        target = target.resolve()
+    except OSError:
+        return None
+    if ".dg_bug_fixer" in target.parts:
+        return None
+    if not re.match(r"TASK-[\d.]+", target.stem, re.IGNORECASE):
+        return None
+    mirror_module = _mirror_module()
+    task_id = mirror_module.task_id_of(target)
+    root = mirror_module.mirror_root(mirror_module._project_of(target), task_id)
+    main = root / "main.md"
+    if not main.is_file():
+        return None
+    source = root / ".source.json"
+    if source.is_file():
+        try:
+            recorded = json.loads(source.read_text(encoding="utf-8")).get("path")
+        except (OSError, json.JSONDecodeError):
+            recorded = None
+        if recorded and Path(str(recorded)).expanduser().resolve() != target:
+            return None
+    return (
+        f"the run's ledger is the mirror at {main}; do not rewrite the user task file "
+        f"({target.name}). Rule (TASK-092 ST-3 / SKILL Task file structure): phases 1–5 write "
+        f"only under `.dg_bug_fixer/tasks/{task_id}/`. "
+        f"Fix: `bugfixer mirror {target} --brief-report --subtask ST-k --verdict \"…\" "
+        f"--full-report {main.parent}/ST-k-<slug>.md`."
+    )
 
 
 def discover_ledger(root: Path) -> Path | None:
@@ -1668,7 +1955,9 @@ def discover_ledger(root: Path) -> Path | None:
             "cannot tell which bug is being fixed. Touch the one you are working on so it is "
             "newest, or name it explicitly with `--ledger <path>`."
         )
-    return newest
+    # TASK-092 ST-3: when a mirror exists for this task id, the run's ledger is the mirror.
+    preferred = _mirror_ledger_if_present(newest, project_root=root)
+    return preferred if preferred is not None else newest
 
 
 def _find_contract(root: Path) -> Path | None:
@@ -3237,6 +3526,94 @@ def _writes_the_ledger(ledger: Path, args: dict[str, Any]) -> bool:
     return _normalized(candidate) == _normalized(ledger)
 
 
+def _record_limit_reached_phase5(ledger: Path, *, why: str) -> None:
+    """Append one journal record: ``STATUS: LIMIT_REACHED`` and ``to: 5`` (TASK-091 ST-6 C).
+
+    Args:
+        ledger: Active ledger.
+        why: One-line reason for the transition.
+    """
+    phase_now = read_phase(ledger)
+    journal.append_event(
+        ledger,
+        event="advance",
+        why=why,
+        **{
+            "from": phase_now,
+            "to": 5,
+            "status": "LIMIT_REACHED",
+            "edge": "LIMIT_REACHED",
+        },
+    )
+
+
+def _ensure_limit_reached_phase5(ledger: Path) -> None:
+    """Repair a torn LIMIT_REACHED write that never advanced to phase 5.
+
+    Args:
+        ledger: Active ledger whose status is already ``LIMIT_REACHED``.
+    """
+    if read_phase(ledger) >= 5:
+        return
+    _record_limit_reached_phase5(
+        ledger,
+        why="repair: STATUS LIMIT_REACHED without phase-5 advance; cap enters phase 5",
+    )
+
+
+def _commit_limit_reached_phase5_if_needed(
+    ledger: Path, *, tool: str, args: dict[str, Any]
+) -> None:
+    """Append the LIMIT_REACHED→phase 5 journal record after an allowed call (TASK-092 ST-1).
+
+    Args:
+        ledger: Active ledger.
+        tool: Lowercased tool name.
+        args: Tool arguments of the allowed call.
+    """
+    text = ledger.read_text(encoding="utf-8", errors="replace")
+    status = read_status(text)
+    claimed = status
+    if tool not in _SHELL_TOOLS and _writes_the_ledger(ledger, args):
+        prospective = _prospective_body(text, tool, args, _target_path(args), ledger)
+        if prospective is not None:
+            claimed = read_status(prospective)
+    if status == "LIMIT_REACHED":
+        _ensure_limit_reached_phase5(ledger)
+    elif _is_limit_reached_ledger_write(
+        tool=tool, args=args, ledger=ledger, claimed=claimed
+    ):
+        _record_limit_reached_phase5(
+            ledger,
+            why="attempt cap: STATUS LIMIT_REACHED enters phase 5 where the report is written",
+        )
+
+
+def _is_limit_reached_ledger_write(
+    *,
+    tool: str,
+    args: dict[str, Any],
+    ledger: Path,
+    claimed: str,
+) -> bool:
+    """Whether this call is the ledger write that sets ``STATUS: LIMIT_REACHED``.
+
+    Args:
+        tool: Lowercased tool name.
+        args: Tool arguments.
+        ledger: Active ledger.
+        claimed: Status read from the prospective body (or current text).
+
+    Returns:
+        ``True`` when the write addresses the ledger and claims ``LIMIT_REACHED``.
+    """
+    if claimed != "LIMIT_REACHED":
+        return False
+    if tool in _SHELL_TOOLS:
+        return False
+    return _writes_the_ledger(ledger, args)
+
+
 def _terminal_phase_refusal(phase: int, status: str) -> str:
     """The refusal for a finished status written before phase 5 (invariant 54).
 
@@ -3467,6 +3844,10 @@ def decide(
         The verdict for this call.
     """
     verdict = _decide(ledger=ledger, tool=tool, args=args, dev_plugin=dev_plugin)
+    if ledger is not None and verdict.allow:
+        # TASK-092 ST-1: commit LIMIT_REACHED→phase 5 only after allow. Recording inside
+        # `_decide` before later `_deny` paths left the journal ahead of a refused write.
+        _commit_limit_reached_phase5_if_needed(ledger, tool=tool, args=args)
     if ledger is not None and not verdict.allow:
         target = _journal_target(tool, args)
         fields: dict[str, Any] = {
@@ -3588,7 +3969,21 @@ def _decide(
         in_probe_phase = read_phase(ledger) == 4 and phase_gate_enabled(text)
         if tool in _SHELL_TOOLS and _is_inline_script(detail) and not in_probe_phase:
             return _deny(_inline_script_refusal(), verdict_of="inline-script")
+        # TASK-091 ST-4: a whole-file Read of a large file is refused; use a range or
+        # `bugfixer read`. Threshold measured from TASK-090 (largest useful ranged opens
+        # were hundreds of lines; 400 is the first adopted N — not a token ceiling).
+        # Tooling ledgers (`Phase gate: off`) skip this: they edit the plugin itself.
+        if phase_gate_enabled(text):
+            whole_file = _whole_file_read_problem(tool, args, ledger)
+            if whole_file is not None:
+                return _deny(whole_file, verdict_of="whole-file-read")
         return Verdict(allow=True)
+
+    # TASK-092 ST-3: once mirrored, the user task file is read-only except via
+    # `bugfixer mirror --brief-report` (CLI). Agent Write/StrReplace into that file is refused.
+    mirrored_user = _mirrored_user_file_write_problem(tool, args, ledger)
+    if mirrored_user is not None:
+        return _deny(mirrored_user, verdict_of="mirrored-user-file")
 
     # Invariant 33: the journal is history, and history is written by the runtime. This
     # check comes before every phase rule so the refusal names the real objection; told
@@ -3633,13 +4028,23 @@ def _decide(
                 verdict_of="terminal-phase",
             )
 
+    # TASK-091 ST-6 option C / TASK-092 ST-1: journal commit of LIMIT_REACHED→phase 5 happens
+    # in ``decide()`` *after* allow — not here — so a later ``_deny`` cannot leave the journal
+    # ahead of the disk. Field checks below still see disk phase; a torn LIMIT_REACHED with
+    # phase < 5 still requires ``## Report`` before allow (then commit repairs phase 5).
+
     # Invariants 19/28/29: a terminal status is written together with its evidence. The
     # field check runs *before* the status block so the refusal can name what is missing —
     # an agent told only "the run is over" cannot tell a forgotten field from a broken gate.
-    if status in {"DONE", "PARTIAL", "LIMIT_REACHED", "BLOCKED"}:
-        # A run cannot be declared finished while a secret still sits in its own files. Ordinary
-        # work stays open (operator's ruling 2026-11-28 15:02: access is not refused); the finish
-        # is, because the status is the statement "this is done" (invariant 26, §10).
+    #
+    # LIMIT_REACHED is excluded while phase 5 is open for the report write: the status arrives
+    # first (the transition), the report second. Judging the disk text for ``## Report`` before
+    # that second write is exactly CR-33d. DONE/PARTIAL/BLOCKED still require their fields.
+    # A first transition (disk still RUNNING, claimed LIMIT_REACHED) skips this block so the
+    # report can follow in phase 5; a torn disk LIMIT_REACHED with phase < 5 still needs fields.
+    if status in {"DONE", "PARTIAL", "BLOCKED"} or (
+        status == "LIMIT_REACHED" and read_phase(ledger) < 5
+    ):
         lingering = secret_problems(ledger, text)
         if lingering:
             return _deny(
@@ -3649,7 +4054,16 @@ def _decide(
                 "unresolved leak (§10, invariant 26).",
                 verdict_of="secret-in-record",
             )
-        field_problems = terminal_status_problems(text, status)
+        judged = text
+        if (
+            status == "LIMIT_REACHED"
+            and tool not in _SHELL_TOOLS
+            and _writes_the_ledger(ledger, args)
+        ):
+            prospective = _prospective_body(text, tool, args, _target_path(args), ledger)
+            if prospective is not None:
+                judged = prospective
+        field_problems = terminal_status_problems(judged, status)
         if field_problems:
             return _deny(
                 field_problems[0] + " The run is over either way, so this is written down "
@@ -3662,34 +4076,36 @@ def _decide(
             _closed_run_refusal(status, changelog=_is_changelog_write(detail, tool)),
             verdict_of="terminal-status",
         )
-    if status == "LIMIT_REACHED":
-        return _deny(
-            f"This bug is marked STATUS: LIMIT_REACHED — the attempt cap ({MAX_ATTEMPTS}) is "
-            "spent. Do not edit code: report, list every refuted hypothesis, and ask the user for "
-            "artefacts.",
-            verdict_of="terminal-status",
-        )
     if status == "BLOCKED":
         return _deny(
             "This bug is marked STATUS: BLOCKED. Do not edit code. Ask the user for the "
             "artefacts you listed and start a new run when they arrive.",
             verdict_of="terminal-status",
         )
+    # LIMIT_REACHED no longer blanket-denies: after the atomic advance the run is in phase 5
+    # and phase-5 rules decide what is writable (report yes, code no).
 
     # Invariant 3: at ``A = 10`` the only correct next action is ``LIMIT_REACHED``. This is
     # checked before the phase-4 marker rules, because a refused cap is not an instruction
     # about markers — telling the agent to add `Working on:` when the run is over is the
-    # wrong next step.
+    # wrong next step. The status write itself is the transition (ST-6 C) and is not refused.
     try:
         attempts = count_attempts(run)
     except CounterResetError as exc:
         return _deny(str(exc), verdict_of="counter-reset")
-    if attempts >= MAX_ATTEMPTS:
-        return _deny(
-            f"Attempt cap reached ({attempts} of {MAX_ATTEMPTS}). Write "
-            "`STATUS: LIMIT_REACHED` with `## Report` instead of another change.",
-            verdict_of="attempt-cap",
-        )
+    if attempts >= MAX_ATTEMPTS and read_phase(ledger) < 5:
+        if _is_limit_reached_ledger_write(
+            tool=tool, args=args, ledger=ledger, claimed=claimed
+        ):
+            # Transition already recorded above when claimed was LIMIT_REACHED.
+            pass
+        else:
+            return _deny(
+                f"Attempt cap reached ({attempts} of {MAX_ATTEMPTS}). Write "
+                "`STATUS: LIMIT_REACHED` — that write enters phase 5, where `## Report` is "
+                "written (spec §4.10 / §9; TASK-091 ST-6).",
+                verdict_of="attempt-cap",
+            )
 
     phase = read_phase(ledger)
     # Invariant 43 before every phase rule: the boundary is not a phase question. Told "phase 1
@@ -3780,7 +4196,7 @@ def _decide(
 #: Fields that carry the **whole** new file body. A fragment (`new_string`) is not here: a fragment
 #: scanned alone misses a secret it introduces into surrounding text, which was measured as a real
 #: bypass (`probes/f19_bypass_check.py`).
-_NEW_TEXT_FIELDS: Final[tuple[str, ...]] = ("content", "newText", "file_text")
+_NEW_TEXT_FIELDS: Final[tuple[str, ...]] = ("content", "contents", "newText", "file_text")
 
 
 def _prospective_body(

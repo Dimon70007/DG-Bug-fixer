@@ -426,17 +426,33 @@ is writable in every phase for the same reason `logs/` is. A backup is neither o
 previous version, kept so an edit can be undone. `cp x /tmp/x.bak` is the habit this replaces, and it is
 the one write that is refused whatever the phase.
 
-**Leaving phase 1.** The phase is over when a red test, the baseline and the clarified task are in the
-ledger. Then **you call**:
+**Mirror before you leave phase 1 (mandatory).** The operator's task file is **not** the run's
+working ledger. Before `advance 2` you must build the plugin copy:
 
 ```bash
-bugfixer state <ledger> advance 2 --edge REPRODUCED --evidence "RED + BASELINE + clarified"
+bugfixer mirror <user-task-file>
 ```
 
-The gate checks for `FAILING TEST:`, `BASELINE:` and the clarification (three to seven `Q:`/`A:` pairs,
-or fewer with a `Clarification gap:`, or an `Assumption:` in a headless run) and writes the journal
-line. A refusal names the marker that is missing — write it, then call again. **Until this call
-succeeds the run is in phase 1**, whatever the ledger now holds, and a phase-1 code write is refused.
+That creates `.dg_bug_fixer/tasks/<task-id>/` (`main.md`, `ST-<n>-<slug>.md` per row, `.source.json`).
+**Phases 1–5 all work only in that directory** — every write, read, `bugfixer state` / `bugfixer read`,
+and every `advance` uses the mirror `main.md` as `<ledger>`. Status markers, `Attempt`, findings and
+`STATUS:` live only in the mirror. The user file is left alone until a subtask's full report is done,
+then you append a brief pointer with `bugfixer mirror … --brief-report` (see §"Task file structure").
+The gate refuses `1→2` while required File links are broken and the mirror is missing; do not wait for
+that refusal — run `bugfixer mirror` yourself in phase 1.
+
+**Leaving phase 1.** The phase is over when a red test, the baseline and the clarified task are in the
+**mirror** ledger, and `bugfixer mirror <user-task-file>` has succeeded. Then **you call**:
+
+```bash
+bugfixer state <mirror-main.md> advance 2 --edge REPRODUCED --evidence "RED + BASELINE + clarified"
+```
+
+where `<mirror-main.md>` is `.dg_bug_fixer/tasks/<task-id>/main.md`. The gate checks for
+`FAILING TEST:`, `BASELINE:` and the clarification (three to seven `Q:`/`A:` pairs, or fewer with a
+`Clarification gap:`, or an `Assumption:` in a headless run) and writes the journal line. A refusal
+names the marker that is missing — write it, then call again. **Until this call succeeds the run is
+in phase 1**, whatever the ledger now holds, and a phase-1 code write is refused.
 
 ## Phase 2 — ROUTE (no code edits)
 
@@ -450,9 +466,11 @@ succeeds the run is in phase 1**, whatever the ledger now holds, and a phase-1 c
 **Phase 2 creates the record that `Proposed` refers to.** Without it `H0` would hang with no link to
 the history.
 
-**Leaving phase 2.** Two exits, and the history decides which:
+**Leaving phase 2.** Two exits, and the history decides which. `<ledger>` is still the **mirror**
+`main.md`. Before any advance into phase 3, confirm the user file has not drifted:
 
 ```bash
+bugfixer mirror --check <user-task-file>    # must exit 0; on 3 — sync then re-mirror
 bugfixer state <ledger> advance 3 --edge ALREADY_TRIED --evidence "attempt 3 unpaid, queue exhausted"
 bugfixer state <ledger> advance 4 --edge FIRST_GUESS --evidence "H0 written and active"
 ```
@@ -461,7 +479,8 @@ bugfixer state <ledger> advance 4 --edge FIRST_GUESS --evidence "H0 written and 
 when `H0` exists, carries Rank, Proposed, Origin, Mechanism and Prediction, points at a real `### F<n>`,
 and `Working on: H0` names it. **`FIRST_GUESS` writes the `Attempt` line only after the entry** — a
 ledger whose `Attempt 1 consumed` is already written is `ALREADY_TRIED`, and the gate says so rather
-than re-probing the obvious version.
+than re-probing the obvious version. The gate also refuses `2→3` when `--check` would return changed
+and a mirror hash was recorded — fix the sync first, do not retry the same advance.
 
 ## Phase 3 — RESEARCH
 
@@ -910,42 +929,125 @@ is masked so that the refusal itself does not become a leak.
 
 ## Task file structure
 
-**A subtask is a file.** The main task holds four parts and nothing else; the work done on one
-subtask lives in its own file, in a directory named after the task number beside the ledger —
-`<task>/ST-<k>.md`.
+### Two paths: the user's file and the run's mirror
 
-**`bugfixer new` writes both**, so the shape is produced rather than improvised:
+The operator names (or you create) a **user task file** under the contract's `Task/bug file:`
+pattern. That file is the operator's words. **It is not where the run lives.**
+
+| Path | Who writes | Role |
+|---|---|---|
+| User task file (the path matching `Task/bug file:`, or the path the operator gave) | operator; you append **only** a brief report after a subtask finishes | problem statement; read **once** in phase 1 to build the mirror |
+| **`.dg_bug_fixer/tasks/<task-id>/`** | **you, in every phase of the run (1–5)** | working ledger: `main.md`, `ST-<n>-<slug>.md`, `.source.json` |
+
+**Hard rule — where you work.** After `bugfixer mirror`, **phases 1, 2, 3, 4 and 5 all read and write only
+under `.dg_bug_fixer/tasks/<task-id>/`**. Baseline, clarifications, hypotheses, probes, `STATUS:`,
+markers, `Attempt`, findings, the full `## Report` for a subtask — all of that goes into the mirror.
+The mirror is built from `## Task` + the subtask table; it does **not** copy prior `### F*` blocks
+from the user file (write findings during the run under the mirror). The gate refuses Write/StrReplace
+into the user file once the mirror exists — use `bugfixer mirror … --brief-report` for write-back.
+**Do not** open the user task file for those edits. The user file is touched **once at the end of a
+subtask**, and only for a brief pointer (below).
+
+**You do not invent this layout by hand and you do not "guess" the path.** Build it with the verb:
 
 ```bash
-bugfixer new <ledger> \
+bugfixer mirror <user-task-file>
+# creates (names match the gate / ledger helpers exactly):
+#   .dg_bug_fixer/tasks/<task-id>/main.md              ← <ledger> for all phases
+#   .dg_bug_fixer/tasks/<task-id>/ST-1-<slug>.md        ← subtask file (slug from title)
+#   .dg_bug_fixer/tasks/<task-id>/ST-2-<slug>.md
+#   .dg_bug_fixer/tasks/<task-id>/.source.json          ← sha256 of the user file
+```
+
+`<task-id>` is the `TASK-<number>` prefix of the user file's stem (or the whole stem if there is no
+such prefix). Subtask file names are `ST-<n>-<slug>.md` from `ledger.subtask_file_name` — **not**
+bare `ST-1.md` unless the title has no usable characters. The Subtasks table in `main.md` links to
+those files **in the same directory** as `main.md`.
+
+After that command:
+
+1. **`<ledger>` for every `bugfixer state` / `bugfixer read` / `advance` is**
+   `.dg_bug_fixer/tasks/<task-id>/main.md`.
+2. Subtask records go in the matching `ST-<n>-<slug>.md` beside `main.md` — use the File column of the
+   mirror table; do not invent paths.
+3. **Do not rewrite the user's file** for `STATUS:`, `⬜`/`🔄`/`✅`, `Attempt`, findings, or phase
+   markers. That would force re-reads and burn the hash check.
+4. Before generating hypotheses in phase 3: `bugfixer mirror --check <user-task-file>`. Exit `0` —
+   continue. Exit `3` — the gate will refuse `2→3`; re-read the user file **once**, sync the affected
+   mirror sub-files, run `bugfixer mirror` again, then advance. Exit `4` — the user file is gone; stop
+   and report.
+5. **When a subtask finishes (not when the whole run ends):**
+   1. write the **full** report into that subtask's file under the mirror;
+   2. print the full report to the chat;
+   3. **only then** append a brief pointer to the **user** task file:
+
+```bash
+bugfixer mirror <user-task-file> --brief-report \
+  --subtask ST-1 \
+  --verdict "CONFIRMED — <one line>" \
+  --full-report .dg_bug_fixer/tasks/<task-id>/ST-1-<slug>.md
+```
+
+That appends `## Bug-fixer report — ST-1` plus the one-line verdict and a `Full report:` path. Nothing
+else is written to the user file. Do this after each completed subtask; do not wait for all subtasks
+to finish before the first brief entry.
+
+A ledger that already has Subtasks File links resolving on disk (created by `bugfixer new` with real
+sub-files beside that ledger) may already be in template shape; the gate then does not demand a mirror.
+Prefer mirroring anyway when the operator handed you a monolithic or hand-written task — that is the
+failure mode this rule exists for (one table, reports inline, File links that point nowhere).
+### Creating a new task (`bugfixer new`)
+
+When the operator has no file yet, create one, then mirror it the same way:
+
+```bash
+bugfixer new <user-ledger> \
   --title "Stale cache" \
   --description "The cache returns a stale value after an overwrite." \
   --subtask "route the stale read" \
   --subtask "probe the second caller"
+bugfixer mirror <user-ledger>
 ```
 
-`<ledger>` is a path matching the contract's `Task/bug file:` pattern — the plugin does not guess it.
+`<user-ledger>` matches the contract's `Task/bug file:` pattern — the plugin does not guess it.
+`bugfixer new` writes four parts, one file per `--subtask`, and table rows that name them. **It never
+replaces an existing file.** Omit every `--subtask` for a task you have not divided yet — an empty
+table is read as one text. After `new`, still run `mirror` before leaving phase 1 so the run's journal
+and markers sit under `.dg_bug_fixer/`.
 
-It writes the four parts, one file per `--subtask`, and the table rows that name them, so the gate can
-resolve the active subtask immediately. **It never replaces an existing file**: a ledger is a run's
-history. Omit every `--subtask` for a task you have not divided yet — an empty table is read as one text.
-
-| # | Part of the main task | Written by |
+| # | Part of `main.md` (mirror) | Written by |
 |---|---|---|
-| 1 | the description — the operator's own words, not edited | phase 0 |
+| 1 | the description — the operator's own words, not edited | phase 0 / mirror from user file |
 | 2 | the **phase-1 results** — `FAILING TEST:` and `BASELINE:` | phase 1 |
 | 3 | the **subtask list** — id, name, status marker, and a one-line summary once it is done | phases 2-3 |
 | 4 | the **report** — written when the run ends, `DONE` or `LIMIT_REACHED` | phase 5 |
 
 Everything else about a subtask — its hypothesis, its records, its measurements, the prose it
-produced — belongs in that subtask's own file. Numbers run once through the whole run and are never
-reused: the same record number in two files is refused, because a pointer to it would be ambiguous.
+produced — belongs in that subtask's own file under the mirror. Numbers run once through the whole run
+and are never reused: the same record number in two files is refused, because a pointer to it would be
+ambiguous.
 
-`STATUS:`, `Counter reset:`, the journal and the report stay in the main task: they belong to the
+`STATUS:`, `Counter reset:`, the journal and the report stay in **mirror** `main.md`: they belong to the
 run, not to a subtask.
 
+### Reading and editing discipline (token cost)
+
+The plugin **cannot** shorten your chat prose. It **does** require these patterns:
+
+- Prefer **small `StrReplace` hunks** over rewriting whole files in one tool call (arg churn is measured
+  cost; there is no gate ceiling on arg size — the skill is the control).
+- After you have `Read` a path, do **not** re-fetch it with Shell (`cat` / `rg` / `wc` on the same path)
+  unless the file may have changed; prefer `bugfixer read <ledger> <plan>` or `rg -n` for a line you
+  already know you need.
+- Files over **400 lines**: do not whole-file `Read` — use `offset`/`limit`, or
+  `bugfixer read --symbol <name> --file <path>`, or `bugfixer read <ledger> phase2|phase4|phase5`.
+- There is **no** token/call ceiling: `bugfixer state <ledger> cost` reports counters only; a high count
+  never refuses a call.
+
+### Shape of the mirror files
+
 ```markdown
-tasks/<ledger>.md
+.dg_bug_fixer/tasks/<task-id>/main.md
 ## Task
 <original description — not edited>
 
@@ -961,15 +1063,15 @@ Q: …  A: …
 ## Subtasks
 | # | Subtask | File | Status |
 |---|---|---|---|
-| ST-1 | route the stale read | [ST-1.md](<task>/ST-1.md) | ✅ done — key namespace was shared |
-| ST-2 | probe the second caller | [ST-2.md](<task>/ST-2.md) | ⬜ open |
+| ST-1 | route the stale read | [ST-1-route-the-stale-read.md](ST-1-route-the-stale-read.md) | ✅ done — key namespace was shared |
+| ST-2 | probe the second caller | [ST-2-probe-the-second-caller.md](ST-2-probe-the-second-caller.md) | ⬜ open |
 
 ## Report
 Summary: …
 ```
 
 ```markdown
-<task>/ST-2.md
+.dg_bug_fixer/tasks/<task-id>/ST-2-probe-the-second-caller.md
 ### F1 — baseline of the second caller
 | Field | Value |
 |---|---|
@@ -1025,9 +1127,9 @@ leaf — the very cost the split removes. Decompose by adding **another row to t
 marked with the subtask it breaks down:
 
 ```markdown
-| ST-3 | probe the second caller | [ST-3.md](<task>/ST-3.md) | ⚠️ no progress in 5 visits |
-| ST-7 | narrow the input to one caller (for ST-3) | [ST-7.md](<task>/ST-7.md) | ⬜ open |
-| ST-8 | separate the two caches (for ST-3) | [ST-8.md](<task>/ST-8.md) | ⬜ open |
+| ST-3 | probe the second caller | [ST-3-probe-the-second-caller.md](ST-3-probe-the-second-caller.md) | ⚠️ no progress in 5 visits |
+| ST-7 | narrow the input to one caller (for ST-3) | [ST-7-narrow-the-input-to-one-caller.md](ST-7-narrow-the-input-to-one-caller.md) | ⬜ open |
+| ST-8 | separate the two caches (for ST-3) | [ST-8-separate-the-two-caches.md](ST-8-separate-the-two-caches.md) | ⬜ open |
 ```
 
 The marker is `(for ST-<k>)`. It is a label on a row, not a directory: `ST-3/ST-7.md` is not read, and
@@ -1039,15 +1141,18 @@ It is a suggestion, not a refusal: a subtask that has been returned to five time
 work is not yet divided, and splitting it is cheaper than a sixth attempt at the same size.
 
 **An inline ledger still works.** A task with no subtask directory is read as one text, exactly as
-before: this shape is what a new task is written in, not a migration.
+before: this shape is what a new task is written in, not a migration — then `bugfixer mirror` still
+copies it into `.dg_bug_fixer/tasks/<id>/main.md`.
 
-**The history is appended to, but editing old records is allowed.** There is no hashing: debugging
-is research, and fixing your own typo must not be blocked. The norm is to append below.
+**The history is appended to, but editing old records is allowed.** There is no content hashing of
+records: debugging is research, and fixing your own typo must not be blocked. The norm is to append
+below. The **user-file** hash in `.source.json` is separate — it detects operator edits to the source
+task, not your edits inside the mirror.
 
-**How to write into the task file.** With the file-editing tool (`Write` / `StrReplace`) on the
-ledger itself: that is allowed in any phase (§5.3 point 1, invariant 31). Not through the shell:
-`cat >> … <<EOF` will be refused. One exception — the journal: only the gate writes it (§5.4), not
-the agent.
+**How to write into the run's ledger.** With the file-editing tool (`Write` / `StrReplace`) on
+**`.dg_bug_fixer/tasks/<task-id>/main.md` or its `ST-*.md` files**: that is allowed in any phase
+(§5.3 point 1, invariant 31). Not through the shell: `cat >> … <<EOF` will be refused. One exception —
+the journal: only the gate writes it (§5.4), not the agent. Prefer small StrReplace hunks.
 
 **Inline scripts are forbidden — unconditionally.** Do not write a program straight into a command:
 neither `python3 -c "…"`, nor `python3 - <<'PY' … PY`, nor `bash -c "…"`. The refusal is issued on

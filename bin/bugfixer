@@ -33,6 +33,7 @@ if str(PLUGIN_ROOT / "lib") not in sys.path:
 
 from bugfixer import contract  # noqa: E402
 from bugfixer import ledger as ledger_module  # noqa: E402
+from bugfixer import mirror as mirror_module  # noqa: E402
 from bugfixer import readiness  # noqa: E402
 from bugfixer import rules  # noqa: E402
 
@@ -252,6 +253,41 @@ READ_PLANS: Final[dict[str, str]] = {
 }
 
 
+def _read_symbol(symbol: str, path: Path) -> int:
+    """Print a Python function/class definition by name (TASK-091 ST-4).
+
+    Args:
+        symbol: Name to find.
+        path: Python file.
+
+    Returns:
+        ``0`` when printed, ``2`` when not found or unreadable.
+    """
+    if not path.is_file():
+        print(f"bugfixer read --symbol: no such file: {path}", file=sys.stderr)
+        return EXIT_REFUSED
+    try:
+        import ast
+    except ImportError:  # pragma: no cover
+        print("bugfixer read --symbol: ast unavailable", file=sys.stderr)
+        return EXIT_REFUSED
+    source = path.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as exc:
+        print(f"bugfixer read --symbol: cannot parse {path}: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    lines = source.splitlines()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == symbol:
+            start = node.lineno - 1
+            end = getattr(node, "end_lineno", node.lineno)
+            print("\n".join(lines[start:end]))
+            return EXIT_OK
+    print(f"bugfixer read --symbol: {symbol!r} not found in {path}", file=sys.stderr)
+    return EXIT_REFUSED
+
+
 def _read(args: argparse.Namespace) -> int:
     """Print a ledger as one phase reads it (§5.3a), or refuse.
 
@@ -265,6 +301,19 @@ def _read(args: argparse.Namespace) -> int:
     Returns:
         ``0`` when the text was printed, ``2`` when the read is refused.
     """
+    if args.symbol:
+        if not args.symbol_file:
+            print("bugfixer read --symbol requires --file <path>", file=sys.stderr)
+            return EXIT_REFUSED
+        return _read_symbol(args.symbol, Path(args.symbol_file).expanduser())
+
+    if not args.ledger or not args.plan:
+        print(
+            "bugfixer read: need <ledger> <plan>, or --symbol NAME --file PATH",
+            file=sys.stderr,
+        )
+        return EXIT_REFUSED
+
     if args.plan not in READ_PLANS:
         known = ", ".join(sorted(READ_PLANS))
         print(
@@ -320,6 +369,64 @@ def _new(args: argparse.Namespace) -> int:
         print(f"{entry.path}: {entry.action}")
     if args.dry_run:
         print("dry run: nothing written")
+    return EXIT_OK
+
+
+def _mirror(args: argparse.Namespace) -> int:
+    """Build or check the ``.dg_bug_fixer/tasks/<id>/`` mirror (TASK-091 ST-3).
+
+    Args:
+        args: Parsed arguments.
+
+    Returns:
+        ``0`` on success / unchanged; ``3`` when the user file changed; ``4`` when gone; ``2`` on error.
+    """
+    user_file = Path(args.user_file).expanduser()
+    if args.check:
+        code = mirror_module.check_mirror(user_file)
+        if code == mirror_module.EXIT_OK:
+            print(f"bugfixer mirror --check: unchanged ({user_file})")
+        elif code == mirror_module.EXIT_CHANGED:
+            print(
+                f"bugfixer mirror --check: user file changed since the mirror was built ({user_file}). "
+                "Re-read it once, sync the mirror sub-files, then re-run `bugfixer mirror`.",
+                file=sys.stderr,
+            )
+        elif code == mirror_module.EXIT_GONE:
+            print(f"bugfixer mirror --check: user file is gone ({user_file})", file=sys.stderr)
+        else:
+            print(
+                f"bugfixer mirror --check: no mirror yet for {user_file}; run `bugfixer mirror` first",
+                file=sys.stderr,
+            )
+        return code
+    if args.brief_report:
+        if not args.subtask or not args.verdict or not args.full_report:
+            print(
+                "bugfixer mirror --brief-report needs --subtask, --verdict and --full-report",
+                file=sys.stderr,
+            )
+            return EXIT_REFUSED
+        mirror_module.append_brief_report(
+            user_file,
+            subtask=args.subtask,
+            verdict=args.verdict,
+            full_report_path=Path(args.full_report).expanduser(),
+        )
+        print(f"bugfixer mirror --brief-report: appended to {user_file}")
+        return EXIT_OK
+    try:
+        result = mirror_module.build_mirror(user_file)
+    except FileNotFoundError:
+        print(f"bugfixer mirror: no such file: {user_file}", file=sys.stderr)
+        return EXIT_REFUSED
+    except (ValueError, RuntimeError) as error:
+        print(f"bugfixer mirror: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    print(f"{result.main}: mirrored")
+    for path in result.subtasks:
+        print(f"{path}: subtask")
+    print(f"{result.source}: sha256={result.user_hash}")
     return EXIT_OK
 
 
@@ -394,10 +501,45 @@ def main(argv: list[str] | None = None) -> int:
         "read",
         help="print a ledger as one phase reads it, so the agent does not open every sub-file",
     )
-    read.add_argument("ledger", help="the main task file")
+    read.add_argument("ledger", nargs="?", help="the main task file")
     read.add_argument(
         "plan",
+        nargs="?",
         help="what to print: " + ", ".join(f"{name} ({what})" for name, what in READ_PLANS.items()),
+    )
+    read.add_argument(
+        "--symbol",
+        metavar="NAME",
+        help="print the definition of NAME from a Python file (TASK-091 ST-4 counterpart to whole-file Read)",
+    )
+    read.add_argument(
+        "--file",
+        dest="symbol_file",
+        metavar="PATH",
+        help="file to search with --symbol (required with --symbol)",
+    )
+
+    mirror = sub.add_parser(
+        "mirror",
+        help="mirror a user task into .dg_bug_fixer/tasks/<id>/ without rewriting the user file (TASK-091 ST-3)",
+    )
+    mirror.add_argument("user_file", help="path of the user's task file")
+    mirror.add_argument(
+        "--check",
+        action="store_true",
+        help="compare the user file hash to .source.json; exit 0/3/4 (phase-3 check)",
+    )
+    mirror.add_argument(
+        "--brief-report",
+        action="store_true",
+        help="append a brief report pointer to the user file (after the full report is in the mirror)",
+    )
+    mirror.add_argument("--subtask", help="ST-k id for --brief-report")
+    mirror.add_argument("--verdict", help="one-line verdict for --brief-report")
+    mirror.add_argument(
+        "--full-report",
+        metavar="PATH",
+        help="path of the full report file in the mirror (for --brief-report)",
     )
 
     for verb, script in _HOOK_MODULES.items():
@@ -406,11 +548,13 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(arguments)
 
-    if args.verb in {"init", "doctor", "new", "read"}:
+    if args.verb in {"init", "doctor", "new", "read", "mirror"}:
         if args.verb == "new":
             return _new(args)
         if args.verb == "read":
             return _read(args)
+        if args.verb == "mirror":
+            return _mirror(args)
         project = Path(args.project).expanduser()
         if not project.is_dir():
             print(f"bugfixer: --project {project} is not a directory", file=sys.stderr)

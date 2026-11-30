@@ -124,16 +124,21 @@ def main_task_text(
     Returns:
         The file's contents.
     """
+    folder = task_directory(ledger)
+    same_dir = folder.resolve() == ledger.parent.resolve()
     rows = "".join(
         ROW.format(
             id=f"ST-{index}",
             title=subtask,
             file=subtask_file_name(index, subtask),
-            # The link is relative to the main task's own directory and names **that** directory, which is
-            # where `task_directory` puts the file. It used to be built from the title, so every generated
-            # row pointed at a directory named after the task ("Stale cache/ST-1-….md") while the file sat
-            # in `tasks/TASK-700/` — a table that navigates nowhere (TASK-090 CR-42).
-            relative=f"{task_directory(ledger).name}/{subtask_file_name(index, subtask)}",
+            # Normal ledger: link into ``<task-number>/ST-n-….md`` beside the ledger file.
+            # Mirror ``main.md`` (TASK-091): sub-files live *in the same directory* as ``main.md``,
+            # so the relative link is the file name alone — not ``main/ST-n-….md``.
+            relative=(
+                subtask_file_name(index, subtask)
+                if same_dir
+                else f"{folder.name}/{subtask_file_name(index, subtask)}"
+            ),
             status=OPEN,
         )
         for index, subtask in enumerate(subtasks, start=1)

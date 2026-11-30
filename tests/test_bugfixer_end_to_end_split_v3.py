@@ -41,7 +41,14 @@ _CONTRACT = (
     "Contract verified by: agent 2026-11-30 — doctor passed, suite runs\n"
 )
 
+
+def _ensure_mirror(ledger: Path) -> None:
+    """TASK-091 ST-3: no-op when File links already resolve on disk."""
+    return
+
+
 MAIN = (
+
     "## Task\n\nThe cache returns a stale value after an overwrite.\n\n"
     "## Phase 1 results\n\n"
     "FAILING TEST: python -m pytest {test} -> 1 failed\n"

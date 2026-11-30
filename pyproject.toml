@@ -42,8 +42,10 @@ parallel = true
 # the file every verb passes through. §11a counts changed lines, so leaving it out made the
 # reported number describe everything except the change. `scripts/` holds the measurer itself,
 # which is code like any other: it has tests, so it gets measured.
-source = ["hooks", "lib", "bin", "scripts"]
-include = ["bin/bugfixer"]
+# ``include`` alone — ``source`` + ``include`` together makes coverage.py warn
+# (include-ignored) on every subprocess under ``patch = [subprocess]``, which
+# breaks tests that require empty stderr.
+include = ["hooks/*", "lib/*", "bin/bugfixer", "scripts/*"]
 
 [tool.coverage.report]
 omit = ["tests/*", "logs/*"]

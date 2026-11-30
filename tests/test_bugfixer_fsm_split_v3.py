@@ -22,6 +22,23 @@ import bugfixer_helpers as helpers
 _GATE = helpers.HOOKS / "bugfixer_gate.py"
 _STATE = helpers.HOOKS / "bugfixer_gate_state.py"
 
+def _ensure_mirror(ledger: Path) -> None:
+    """TASK-091 ST-3: split ledgers must be mirrored before leaving phase 1."""
+    import sys
+    from pathlib import Path as _P
+
+    root = _P(__file__).resolve().parents[1]
+    lib = root / "lib"
+    if str(lib) not in sys.path:
+        sys.path.insert(0, str(lib))
+    from bugfixer import mirror as mirror_module
+
+    project = ledger.parent
+    if (project / "bug-fixer.project.md").is_file():
+        mirror_module.build_mirror(ledger, project=project)
+
+
+
 MAIN = (
     "## Task\n\n"
     "The cache returns a stale value after an overwrite.\n\n"
@@ -339,6 +356,7 @@ def test_advance_on_a_split_ledger_moves_the_phase(gate, state, tmp_path: Path) 
     """`advance` builds the same texts the guards read; a mismatch here is the stuck-in-2 defect."""
     ledger = _split(tmp_path, main_extra=PHASE1)
     helpers.set_phase(ledger, 1)
+    _ensure_mirror(ledger)
     moved, refusal = state.advance(
         ledger, 2, evidence="failing test plus baseline", edge="REPRODUCED"
     )

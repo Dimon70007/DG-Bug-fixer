@@ -1180,6 +1180,150 @@ def phase_gate_enabled(ledger_text: str) -> bool:
     return _PHASE_GATE_OFF_RE.search(ledger_text) is None
 
 
+def _load_mirror_module():
+    """Import ``bugfixer.mirror`` with plugin ``lib/`` on ``sys.path`` when needed."""
+    try:
+        from bugfixer import mirror as mirror_module
+    except ImportError:
+        lib = Path(__file__).resolve().parents[1] / "lib"
+        if str(lib) not in sys.path:
+            sys.path.insert(0, str(lib))
+        from bugfixer import mirror as mirror_module
+    return mirror_module
+
+
+def _mirror_hash_refusal(
+    *,
+    code: int,
+    user_file: Path,
+    task_id: str,
+    mirror_module: object,
+) -> str | None:
+    """Refusal text for a non-OK ``check_mirror`` exit, or ``None`` when exit is OK."""
+    if code == mirror_module.EXIT_OK:  # type: ignore[attr-defined]
+        return None
+    quote = (
+        'Rule (invariant 57): "After mirror, the run\'s ledger is under `.dg_bug_fixer`."\n'
+        f"Fix: `bugfixer mirror --check {user_file}` then re-sync / re-mirror before "
+        "`advance 3`."
+    )
+    if code == mirror_module.EXIT_CHANGED:  # type: ignore[attr-defined]
+        return (
+            f"the user task changed since the mirror was built (`bugfixer mirror --check` "
+            f"exit {code}). Rule (TASK-091 ST-3 / TASK-092): re-read the user file once, sync "
+            f"the mirror under `.dg_bug_fixer/tasks/{task_id}/`, then re-run `bugfixer mirror` "
+            f"before generating hypotheses in phase 3.\n{quote}"
+        )
+    if code == mirror_module.EXIT_GONE:  # type: ignore[attr-defined]
+        return (
+            f"the user task file is gone; cannot enter phase 3 without it "
+            f"(`bugfixer mirror --check` exit {code}).\n{quote}"
+        )
+    return (
+        f"no mirror hash for {user_file}: run `bugfixer mirror {user_file}` in phase 1 "
+        f"before advancing to phase 3 (TASK-091 ST-3).\n{quote}"
+    )
+
+
+def _mirror_transition_problem(ledger: Path, current: int, target: int) -> str | None:
+    """TASK-091 ST-3 / TASK-092: mirror before leaving phase 1; hash-check at 2→3.
+
+    When ``ledger`` is already the mirror ``main.md``, 2→3 still re-checks ``.source.json``
+    against the recorded user path (review F2). Tooling ledgers (``Phase gate: off``) skip.
+    A missing mirror at 1→2 on a user ledger with broken File links is refused.
+
+    Args:
+        ledger: Active ledger path.
+        current: Phase before the transition.
+        target: Requested phase.
+
+    Returns:
+        Refusal text, or ``None`` when the transition may proceed.
+    """
+    mirror_module = _load_mirror_module()
+
+    # Documented workflow: advances use mirror main.md — hash check must still run (F2).
+    if ".dg_bug_fixer" in ledger.parts and ledger.name == "main.md":
+        if current == 2 and target == 3:
+            source = ledger.parent / ".source.json"
+            if not source.is_file():
+                return (
+                    f"no `.source.json` beside {ledger}: run `bugfixer mirror` in phase 1 "
+                    "before advancing to phase 3 (TASK-091 ST-3).\n"
+                    'Rule (invariant 57): "After mirror, the run\'s ledger is under '
+                    '`.dg_bug_fixer`."\n'
+                    "Fix: `bugfixer mirror <user-task-file>` then retry `advance 3`."
+                )
+            try:
+                recorded = json.loads(source.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return (
+                    f"unreadable `.source.json` beside {ledger}; re-run `bugfixer mirror`."
+                )
+            user_file = Path(str(recorded.get("path") or "")).expanduser()
+            task_id = str(recorded.get("task_id") or mirror_module.task_id_of(ledger))
+            if not user_file.as_posix():
+                return f"`.source.json` beside {ledger} has no path; re-run `bugfixer mirror`."
+            code = mirror_module.check_mirror(user_file)
+            return _mirror_hash_refusal(
+                code=code,
+                user_file=user_file,
+                task_id=task_id,
+                mirror_module=mirror_module,
+            )
+        return None
+
+    try:
+        text = ledger.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if not phase_gate_enabled(text):
+        return None
+    # TASK-090 shape: ST- rows whose File links do not resolve. Ledgers that already
+    # have tasks/TASK-n/ST-k.md on disk are already split — no mirror required.
+    rows = re.findall(
+        r"^\|\s*(ST-[\w.]+)\s*\|[^|]*\|\s*\[[^\]]*\]\(([^)]+)\)",
+        text,
+        re.MULTILINE,
+    )
+    if not rows:
+        return None
+    broken = [
+        link
+        for _st_id, link in rows
+        if not (ledger.parent / link).is_file()
+    ]
+    if not broken:
+        return None
+
+    task_id = mirror_module.task_id_of(ledger)
+    root = mirror_module.mirror_root(mirror_module._project_of(ledger), task_id)
+    if current == 1 and target == 2:
+        if not (root / "main.md").is_file():
+            return (
+                f"phase 1 must mirror the user task first: `bugfixer mirror {ledger}`. "
+                "Rule (TASK-091 ST-3 / invariant 57): an existing ledger is copied into "
+                f"`.dg_bug_fixer/tasks/{task_id}/` and the user's file is never rewritten. "
+                f"Broken links: {', '.join(broken[:5])}. Missing: {root / 'main.md'}.\n"
+                'Rule (invariant 57): "After mirror, the run\'s ledger is under '
+                '`.dg_bug_fixer`."\n'
+                f"Fix: `bugfixer mirror {ledger}` then `bugfixer state "
+                f"{root / 'main.md'} advance 2 …`."
+            )
+        return None
+    if current == 2 and target == 3:
+        if not (root / ".source.json").is_file():
+            return None
+        code = mirror_module.check_mirror(ledger)
+        return _mirror_hash_refusal(
+            code=code,
+            user_file=ledger,
+            task_id=task_id,
+            mirror_module=mirror_module,
+        )
+    return None
+
+
 def advance(
     ledger: Path,
     target: int,
@@ -1250,6 +1394,10 @@ def advance(
     refusal = chosen.guard(ledger_text, state)
     if refusal is not None:
         return None, refusal
+
+    mirror_problem = _mirror_transition_problem(ledger, current, target)
+    if mirror_problem is not None:
+        return None, Refusal(mirror_problem)
 
     # Invariant 32: one record per event, appended. The reason goes into ``why`` so a
     # reader of the journal sees the same justification the agent wrote.
@@ -1481,7 +1629,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("ledger", help="ledger file (the task file for the bug)")
     parser.add_argument(
-        "field", nargs="?", choices=("phase", "advance", "status", "edges", "subtasks", "route")
+        "field",
+        nargs="?",
+        choices=("phase", "advance", "status", "edges", "subtasks", "route", "cost"),
     )
     parser.add_argument("value", nargs="?", help="target phase, or status value")
     parser.add_argument(
@@ -1512,6 +1662,25 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.field == "route":
         return _print_route(ledger)
+
+    if args.field == "cost":
+        # TASK-091 ST-5: measure and report only — never refuse on a count.
+        events = _journal.read_events(ledger)
+        denies = [row for row in events if row.get("event") == "deny"]
+        by_rule: dict[str, int] = {}
+        for row in denies:
+            key = str(row.get("verdict_of") or "unknown")
+            by_rule[key] = by_rule.get(key, 0) + 1
+        report = {
+            "calls_recorded": len(events),
+            "denies": len(denies),
+            "denies_by_rule": by_rule,
+            "advances": sum(1 for row in events if row.get("event") == "advance"),
+            "phase": load(ledger).get("phase"),
+            "note": "counters only — no consumption ceiling (TASK-091 ST-5)",
+        }
+        print(json.dumps(report, indent=2))
+        return 0
 
     if args.value is None:
         print(f"bugfixer-state: {args.field} requires a value", file=sys.stderr)

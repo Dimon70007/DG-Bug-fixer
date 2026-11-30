@@ -122,10 +122,19 @@ _RECORD_LINK_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 #: Table-form attempt, e.g. ``| Attempt | 3 consumed |`` — a format error, not a marker.
-_TABLE_ATTEMPT_RE: Final[re.Pattern[str]] = re.compile(r"^\|.*\bAttempt\b.*\bconsumed\b", re.MULTILINE)
+#:
+#: **The subject must be the row's first cell.** The earlier pattern was `^\|.*\bAttempt\b.*\bconsumed\b`, which
+#: matched *any* table line mentioning both words — so a ledger documenting the rule refused every write in the
+#: project. Measured before the fix (`probes/st7_table_form_false_positive.py`): six files flagged, **zero** of them
+#: carrying a real record-form row; all nine matches were prose, one of them in a sub-file of the live task.
+_TABLE_ATTEMPT_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\|\s*\**Attempt\**\s*\|[^|\n]*\bconsumed\b", re.MULTILINE
+)
 
-#: Table-form recheck, e.g. ``| Recheck | H1 #1 |``.
-_TABLE_RECHECK_RE: Final[re.Pattern[str]] = re.compile(r"^\|.*\bRecheck\b.*#\d+", re.MULTILINE)
+#: Table-form recheck, e.g. ``| Recheck | H1 #1 |``. Same rule: the row's subject, not a mention.
+_TABLE_RECHECK_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\|\s*\**Recheck\**\s*\|[^|\n]*#\d+", re.MULTILINE
+)
 
 #: Reasons `BLOCKED` may carry (spec §9). A closed list, so `Причина: because` is not a reason.
 BLOCKED_REASONS: Final[tuple[str, ...]] = (

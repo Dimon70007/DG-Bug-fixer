@@ -313,14 +313,16 @@ def append_brief_report(
     exit 0 (TASK-092 ST-5).
 
     Args:
-        user_file: User task path (may be missing — then no-op on disk).
+        user_file: Existing user task path to receive the brief pointer.
         subtask: ``ST-k``.
         verdict: One-line verdict.
         full_report_path: Path of the full report in the mirror.
         project: Project root; discovered when omitted.
     """
     if not user_file.is_file():
-        return
+        raise FileNotFoundError(user_file)
+    if not full_report_path.is_file():
+        raise FileNotFoundError(full_report_path)
     user_file = user_file.resolve()
     block = (
         f"\n\n## Bug-fixer report — {subtask}\n\n"
@@ -329,6 +331,8 @@ def append_brief_report(
     )
     with user_file.open("a", encoding="utf-8") as handle:
         handle.write(block)
+    if block.strip() not in user_file.read_text(encoding="utf-8"):
+        raise RuntimeError("brief report write-back was not persisted")
     root_project = project or _project_of(user_file)
     task_id = task_id_of(user_file)
     source = mirror_root(root_project, task_id) / ".source.json"

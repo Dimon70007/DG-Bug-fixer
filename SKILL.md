@@ -976,10 +976,21 @@ After that command:
    continue. Exit `3` — the gate will refuse `2→3`; re-read the user file **once**, sync the affected
    mirror sub-files, run `bugfixer mirror` again, then advance. Exit `4` — the user file is gone; stop
    and report.
-5. **When a subtask finishes (not when the whole run ends):**
+5. **Mandatory per-subtask publication — do not advance to another subtask until it succeeds.**
+   When a subtask finishes (not when the whole run ends), perform this exact sequence:
    1. write the **full** report into that subtask's file under the mirror;
    2. print the full report to the chat;
-   3. **only then** append a brief pointer to the **user** task file:
+   3. run `bugfixer mirror <user-task-file> --brief-report` with that mirror report path;
+   4. verify that `## Bug-fixer report — ST-k` appears in the **user's original main task file**, not
+      only in the mirror `main.md`;
+   5. only after the command succeeds and the pointer is verified, mark the subtask complete or
+      proceed to the next subtask.
+
+The brief write-back is mandatory, per-subtask, and separate from the final phase-5 report. A full report
+that exists only in `.dg_bug_fixer/tasks/<task-id>/ST-k-<slug>.md` is an incomplete subtask. A missing
+or failed write-back is an error and a stop condition: do not continue to the next subtask.
+
+The command appends the brief pointer to the **user** task file:
 
 ```bash
 bugfixer mirror <user-task-file> --brief-report \
@@ -990,7 +1001,8 @@ bugfixer mirror <user-task-file> --brief-report \
 
 That appends `## Bug-fixer report — ST-1` plus the one-line verdict and a `Full report:` path. Nothing
 else is written to the user file. Do this after each completed subtask; do not wait for all subtasks
-to finish before the first brief entry.
+to finish before the first brief entry. If the command fails or the pointer is absent, the subtask is
+not complete.
 
 A ledger that already has Subtasks File links resolving on disk (created by `bugfixer new` with real
 sub-files beside that ledger) may already be in template shape; the gate then does not demand a mirror.

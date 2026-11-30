@@ -121,6 +121,74 @@ def test_write_back_appends_brief_section(tmp_path: Path) -> None:
     assert mirror.check_mirror(user, project=tmp_path) == mirror.EXIT_OK
 
 
+def test_brief_report_cli_publishes_pointer(tmp_path: Path) -> None:
+    """The documented CLI reports success only after the user pointer exists."""
+    import subprocess
+
+    user = _fixture_ledger(tmp_path)
+    result = mirror.build_mirror(user, project=tmp_path)
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(PLUGIN / "bin" / "bugfixer"),
+            "mirror",
+            str(user),
+            "--brief-report",
+            "--subtask",
+            "ST-1",
+            "--verdict",
+            "CONFIRMED — cause found",
+            "--full-report",
+            str(result.subtasks[0]),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "## Bug-fixer report — ST-1" in user.read_text(encoding="utf-8")
+
+
+def test_write_back_without_full_report_fails_before_user_file_write(tmp_path: Path) -> None:
+    """A missing full mirror report cannot be published as a completed subtask."""
+    user = _fixture_ledger(tmp_path)
+    result = mirror.build_mirror(user, project=tmp_path)
+    before = user.read_bytes()
+
+    with pytest.raises(FileNotFoundError):
+        mirror.append_brief_report(
+            user,
+            subtask="ST-1",
+            verdict="CONFIRMED — cause found",
+            full_report_path=result.root / "ST-1-missing.md",
+            project=tmp_path,
+        )
+
+    assert user.read_bytes() == before
+    assert "Bug-fixer report" not in user.read_text(encoding="utf-8")
+
+
+def test_brief_report_is_required_before_next_subtask_can_be_published(
+    tmp_path: Path,
+) -> None:
+    """A failed write-back must fail instead of allowing the next subtask to proceed."""
+    user = _fixture_ledger(tmp_path)
+    result = mirror.build_mirror(user, project=tmp_path)
+    missing_user = tmp_path / "TASK-090-missing.md"
+
+    with pytest.raises(FileNotFoundError):
+        mirror.append_brief_report(
+            missing_user,
+            subtask="ST-1",
+            verdict="CONFIRMED — cause found",
+            full_report_path=result.subtasks[0],
+            project=tmp_path,
+        )
+
+    assert "## Bug-fixer report — ST-1" not in user.read_text(encoding="utf-8")
+
+
 def test_subtask_path_for_id_does_not_confuse_st1_with_st10() -> None:
     """TASK-092 ST-5: ST-1 must not match ST-10-….md."""
     paths = [

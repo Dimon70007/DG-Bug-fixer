@@ -53,7 +53,7 @@ def _suite() -> dict[str, str]:
 
 
 def test_the_matrix_holds_every_invariant_in_the_spec() -> None:
-    """§13 has 61 entries: 1–55 plus 17a, 17b, 27a–27c and 45a.
+    """§13 has 63 entries: 1–57 plus 17a, 17b, 27a–27c and 45a.
 
     The set is asserted rather than derived so that a spec edit which adds, drops or renumbers an
     invariant forces this file to be revisited. Invariant 52 arrived on 2026-11-29 (TASK-086 ST-20):
@@ -68,7 +68,7 @@ def test_the_matrix_holds_every_invariant_in_the_spec() -> None:
     """
     invariants = _matrix()["invariants"]
     assert isinstance(invariants, dict)
-    expected = {str(n) for n in range(1, 56)} | {"17a", "17b", "27a", "27b", "27c", "45a"}
+    expected = {str(n) for n in range(1, 58)} | {"17a", "17b", "27a", "27b", "27c", "45a"}
     assert set(invariants) == expected, (
         f"the matrix and §13 disagree: missing {sorted(expected - set(invariants))}, "
         f"extra {sorted(set(invariants) - expected)}"

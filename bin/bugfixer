@@ -407,12 +407,16 @@ def _mirror(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return EXIT_REFUSED
-        mirror_module.append_brief_report(
-            user_file,
-            subtask=args.subtask,
-            verdict=args.verdict,
-            full_report_path=Path(args.full_report).expanduser(),
-        )
+        try:
+            mirror_module.append_brief_report(
+                user_file,
+                subtask=args.subtask,
+                verdict=args.verdict,
+                full_report_path=Path(args.full_report).expanduser(),
+            )
+        except (FileNotFoundError, RuntimeError) as error:
+            print(f"bugfixer mirror --brief-report: {error}", file=sys.stderr)
+            return EXIT_REFUSED
         print(f"bugfixer mirror --brief-report: appended to {user_file}")
         return EXIT_OK
     try:

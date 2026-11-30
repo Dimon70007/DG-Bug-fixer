@@ -1075,7 +1075,9 @@
     },
     "56": {
       "text": "**A large file is read by range, not whole.** A Read tool call that names a file of more than 400 lines and carries neither `offset` nor `limit` → `deny` with `verdict_of: whole-file-read`, naming `bugfixer read` or a ranged Read. Not a token ceiling: 400 is the first adopted N from TASK-091. Shell `cat`/`sed` whole-file reads are out of scope for this invariant",
-      "tests": []
+      "tests": [
+        "whole_file_read_v3::test_whole_file_read_of_large_file_is_refused_naming_bugfixer_read"
+      ]
     },
     "57": {
       "text": "**After mirror, the run's ledger is under `.dg_bug_fixer`.** When `.dg_bug_fixer/tasks/<id>/main.md` exists for a user task file, discovery prefers that mirror, and a Write/StrReplace into the user task file → `deny` with `verdict_of: mirrored-user-file`. The Fix is `bugfixer mirror … --brief-report`. Phases 1–5 write only under the mirror",
@@ -1309,7 +1311,6 @@
         "refusal_quotes_v3::test_every_deny_message_quotes_invariant_sentence_from_spec",
         "refusal_quotes_v3::test_deny_appends_rule_and_fix_lines",
         "refusal_quotes_v3::test_every_verdict_of_has_an_invariant_quote",
-        "whole_file_read_v3::test_whole_file_read_of_large_file_is_refused_naming_bugfixer_read",
         "whole_file_read_v3::test_ranged_read_of_large_file_is_allowed",
         "whole_file_read_v3::test_small_whole_file_read_is_allowed",
         "cost_counters_v3::test_cost_reports_counters_without_refusing_on_count",
@@ -1327,7 +1328,10 @@
         "mirror_v3::test_remirror_preserves_live_main_findings",
         "mirror_v3::test_subtask_path_for_id_does_not_confuse_st1_with_st10",
         "refusal_quotes_v3::test_rule_quotes_use_semantically_owned_invariant_numbers",
-        "st092_live_smoke_v3::test_st092_live_smoke_probe_writes_cost_log"
+        "st092_live_smoke_v3::test_st092_live_smoke_probe_writes_cost_log",
+        "mirror_v3::test_brief_report_cli_publishes_pointer",
+        "mirror_v3::test_write_back_without_full_report_fails_before_user_file_write",
+        "mirror_v3::test_brief_report_is_required_before_next_subtask_can_be_published"
       ]
     }
   }

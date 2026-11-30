@@ -22,6 +22,7 @@ import argparse
 import importlib.util
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Callable, Final
 
 # The plugin root is this file's grandparent: ``bin/bugfixer`` -> ``<plugin>``. Taken from the
@@ -49,6 +50,37 @@ _HOOK_MODULES: Final[dict[str, str]] = {
 #: Verifier, by verb. Its ``main`` takes no arguments — it reports on the machine it runs on,
 #: so there is nothing for an operator to pass.
 _VERB_MODULES: Final[dict[str, str]] = {"hooks": "verify_harnesses.py"}
+
+
+def _hook_module(verb: str) -> ModuleType:
+    """Load one hook module by path and return the module itself.
+
+    Imported by path because ``hooks/`` is not a package: a harness executes those modules directly, and making
+    them a package would change what the wrapper runs. The verb `read` needs the module, not its ``main`` —
+    it calls the readers the gate calls, so the two cannot answer differently.
+
+    Args:
+        verb: Verb name, a key of :data:`_HOOK_MODULES`.
+
+    Returns:
+        The loaded module.
+
+    Raises:
+        SystemExit: When the script is missing — a broken install, not a usage error.
+    """
+    script = _HOOK_MODULES[verb]
+    path = PLUGIN_ROOT / "hooks" / script
+    if not path.is_file():
+        print(f"bugfixer: {path} is missing; the plugin tree is incomplete", file=sys.stderr)
+        raise SystemExit(EXIT_REFUSED)
+    spec = importlib.util.spec_from_file_location(f"bugfixer_{verb}_module", path)
+    if spec is None or spec.loader is None:  # pragma: no cover - a `.py` path always has a loader
+        print(f"bugfixer: cannot load {path}", file=sys.stderr)
+        raise SystemExit(EXIT_REFUSED)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _hook_main(verb: str) -> Callable[[list[str] | None], int]:
@@ -181,6 +213,49 @@ def _init(project: Path, *, force: bool) -> int:
     return EXIT_OK
 
 
+#: The read plans the verb can print. A phase names one; an unknown name is a refusal, not a whole-file read.
+READ_PLANS: Final[dict[str, str]] = {
+    "phase2": "the main task whole, every sub-file reduced to its record format",
+}
+
+
+def _read(args: argparse.Namespace) -> int:
+    """Print a ledger as one phase reads it (§5.3a), or refuse.
+
+    The filter existed as a library function with no caller until 2026-11-30: the gate decides tool calls and
+    does not read a ledger for the agent, so nothing invoked it and the saving never reached a run. This verb is
+    the caller — the agent runs it instead of reading every sub-file, and gets the reduced text on stdout.
+
+    Args:
+        args: Parsed arguments.
+
+    Returns:
+        ``0`` when the text was printed, ``2`` when the read is refused.
+    """
+    if args.plan not in READ_PLANS:
+        known = ", ".join(sorted(READ_PLANS))
+        print(
+            f"bugfixer read: unknown plan {args.plan!r}. Known: {known}. A plan is what one phase reads, "
+            "not a smaller read of the whole ledger — an unknown name is refused rather than printed.",
+            file=sys.stderr,
+        )
+        return EXIT_REFUSED
+
+    ledger = Path(args.ledger).expanduser()
+    if not ledger.is_file():
+        print(f"bugfixer read: no such ledger: {ledger}", file=sys.stderr)
+        return EXIT_REFUSED
+
+    gate = _hook_module("gate")
+    try:
+        texts = gate.ledger_texts(ledger)
+        print(gate.distill_phase2(texts))
+    except (gate.NoOpenSubtaskError, gate.AmbiguousSubtaskError, gate.UnreadableSubtaskError) as refusal:
+        print(f"bugfixer read: {refusal}", file=sys.stderr)
+        return EXIT_REFUSED
+    return EXIT_OK
+
+
 def _new(args: argparse.Namespace) -> int:
     """Create a task ledger and its subtask files (§5.3a).
 
@@ -277,15 +352,27 @@ def main(argv: list[str] | None = None) -> int:
     )
     new.add_argument("--dry-run", action="store_true", help="report without writing")
 
+    read = sub.add_parser(
+        "read",
+        help="print a ledger as one phase reads it, so the agent does not open every sub-file",
+    )
+    read.add_argument("ledger", help="the main task file")
+    read.add_argument(
+        "plan",
+        help="what to print: " + ", ".join(f"{name} ({what})" for name, what in READ_PLANS.items()),
+    )
+
     for verb, script in _HOOK_MODULES.items():
         sub.add_parser(verb, help=f"delegate to hooks/{script}; arguments pass through")
     sub.add_parser("hooks", help="verify that each harness blocks when the gate denies")
 
     args = parser.parse_args(arguments)
 
-    if args.verb in {"init", "doctor", "new"}:
+    if args.verb in {"init", "doctor", "new", "read"}:
         if args.verb == "new":
             return _new(args)
+        if args.verb == "read":
+            return _read(args)
         project = Path(args.project).expanduser()
         if not project.is_dir():
             print(f"bugfixer: --project {project} is not a directory", file=sys.stderr)

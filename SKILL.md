@@ -442,7 +442,7 @@ succeeds the run is in phase 1**, whatever the ledger now holds, and a phase-1 c
 
 | Step | Action | Record |
 |---|---|---|
-| 2.1 | Read what `ALREADY_TRIED` needs: the attempt count and the last verdict. On a split ledger that is the main task plus each sub-file's **record format** — headings, field tables, verdict bullets, results-table header and marker lines — never the narrative around them (`bugfixer state <ledger> subtasks` prints where the run is). An inline ledger is read whole; a table with no open row, and a sub-file that cannot be read, are refusals rather than empty reads | — |
+| 2.1 | Read what `ALREADY_TRIED` needs — run `bugfixer read <ledger> phase2`. It prints the main task whole and every sub-file reduced to its **record format** (headings, field tables, verdict bullets, results-table header, marker lines), so the attempt count and the last verdict are read without the narrative. An inline ledger is printed whole; a table with no open row, two `🔄` rows and a sub-file that cannot be read are refusals, not empty output. `bugfixer state <ledger> subtasks` prints where the run is | — |
 | 2.2a | Attempts exist → edge **`ALREADY_TRIED`**; step 2.3 is **not** performed | `### F<n> — route`, `Kind \| route`, `Outcome \| ROUTED` |
 | 2.2b | Otherwise — exactly one obvious hypothesis, in the §"Hypothesis" format, active at once | `F<n>` + `### H0` + `#### Records` + `- F<n> → PROPOSED` + `Working on: H0` |
 | 2.3 | **Only after 2.2b:** edge **`FIRST_GUESS`** | — |

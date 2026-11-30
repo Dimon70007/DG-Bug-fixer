@@ -107,7 +107,14 @@
         "phase2_without_prose_v3::test_the_filter_is_a_rule_over_the_gate_markers",
         "phase2_without_prose_v3::test_a_class_that_keeps_nothing_is_not_declared",
         "phase2_without_prose_v3::test_an_inline_ledger_is_read_whole_and_still_decides",
-        "phase2_without_prose_v3::test_an_all_closed_table_refuses_instead_of_reading_nothing"
+        "phase2_without_prose_v3::test_an_all_closed_table_refuses_instead_of_reading_nothing",
+        "read_verb_v3::test_the_verb_prints_the_reduced_text_and_not_the_prose",
+        "read_verb_v3::test_the_verb_is_cheaper_than_the_whole_ledger",
+        "read_verb_v3::test_the_verb_decides_the_same_as_the_whole_text",
+        "read_verb_v3::test_an_inline_ledger_is_printed_whole",
+        "read_verb_v3::test_an_unknown_phase_is_refused_with_the_known_one",
+        "read_verb_v3::test_an_all_closed_table_is_a_refusal",
+        "read_verb_v3::test_two_in_work_rows_are_a_refusal"
       ]
     },
     "3": {
@@ -421,7 +428,8 @@
         "secret_repair_v3::test_the_fix_to_a_subtask_file_is_allowed",
         "secret_repair_v3::test_the_ledger_itself_is_a_record",
         "skill::test_the_reader_table_excludes_secrets_explicitly",
-        "phase2_without_prose_v3::test_an_unreadable_sub_file_refuses_before_the_filter"
+        "phase2_without_prose_v3::test_an_unreadable_sub_file_refuses_before_the_filter",
+        "read_verb_v3::test_an_unreadable_sub_file_is_a_refusal_naming_the_file"
       ]
     },
     "27": {

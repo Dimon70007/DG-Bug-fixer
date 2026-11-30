@@ -128,7 +128,8 @@
         "read_plans_v3::test_phase5_skips_a_subtask_with_no_work",
         "read_plans_v3::test_phase5_reads_the_active_subtask_even_though_it_is_not_closed",
         "read_plans_v3::test_phase5_reads_a_run_that_finished_on_an_early_subtask",
-        "read_plans_v3::test_an_all_closed_table_is_a_refusal_for_the_plans_that_need_a_subtask"
+        "read_plans_v3::test_an_all_closed_table_is_a_refusal_for_the_plans_that_need_a_subtask",
+        "read_plans_v3::test_the_plan_descriptions_do_not_trail_the_behaviour"
       ]
     },
     "3": {

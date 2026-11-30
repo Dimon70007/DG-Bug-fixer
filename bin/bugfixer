@@ -214,10 +214,24 @@ def _init(project: Path, *, force: bool) -> int:
 
 
 #: The read plans the verb can print. A phase names one; an unknown name is a refusal, not a whole-file read.
+#:
+#: Each line is the contract a reader of `--help` acts on, so it states the parts that differ between plans and
+#: the two things that surprise: `phase2` drops table rows (it needs two answers), `phase5` reads only the
+#: sub-tasks that carry work and does **not** refuse a finished run. A description that trails the behaviour is
+#: the second copy this project keeps paying for.
 READ_PLANS: Final[dict[str, str]] = {
-    "phase2": "the main task whole, every sub-file reduced to its record format",
-    "phase4": "the main task whole, and the active subtask's file in full",
-    "phase5": "the main task whole, and every sub-file's record blocks",
+    "phase2": (
+        "the main task whole, every sub-file reduced to its record format (no table rows); refuses a table "
+        "with no open row"
+    ),
+    "phase4": (
+        "the main task whole, and the active subtask's file in full; refuses a table with no open row, "
+        "because a working read needs a subtask to work on"
+    ),
+    "phase5": (
+        "the main task whole, and the record blocks of every sub-file that has work — no table rows dropped, "
+        "and a finished run reads rather than refuses"
+    ),
 }
 
 

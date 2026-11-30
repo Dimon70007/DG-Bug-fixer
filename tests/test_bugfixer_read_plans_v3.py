@@ -231,6 +231,34 @@ def test_phase5_reads_a_run_that_finished_on_an_early_subtask(tmp_path: Path) ->
     assert _cli("read", str(ledger), "phase4").returncode == 2
 
 
+def test_the_plan_descriptions_do_not_trail_the_behaviour(tmp_path: Path) -> None:
+    """`--help` is the contract a reader acts on, so it must not be a stale copy of an older plan.
+
+    Written after `phase5` changed twice in one session (skip unworked sub-tasks; then stop refusing a finished
+    run) and its help line still said "every sub-file's record blocks". A description that trails the behaviour
+    is the second copy this project keeps paying for, so the test reads the description and checks the two
+    clauses a reader would rely on.
+    """
+    bin_path = ROOT / "bin" / "bugfixer"
+    source = bin_path.read_text(encoding="utf-8")
+    block = source.split("READ_PLANS", 1)[1].split("}", 1)[0]
+    assert "has work" in block, "phase5's help must say it reads only sub-tasks that carry work"
+    assert "finished run reads rather than refuses" in block, (
+        "phase5's help must say a finished run is read, or the operator meets the refusal it no longer raises"
+    )
+    assert "no table rows" in block, (
+        "phase2's help must say it drops table rows, or the difference from phase5 is invisible"
+    )
+    # And the behaviour those clauses describe is the behaviour the verb has, on one ledger that shows both.
+    ledger = _ledger(tmp_path, st1="✅ done", st2="✅ done")
+    folder = tmp_path / "tasks" / "TASK-700"
+    (folder / "ST-2.md").write_text("# ST-2\n\nNo work done here.\n", encoding="utf-8")
+    phase5 = _cli("read", str(ledger), "phase5")
+    assert phase5.returncode == 0, "a finished run must read"
+    assert "No work done here" not in phase5.stdout, "a sub-file without work must not be read"
+    assert "| `test_1` |" in phase5.stdout, "phase5 keeps the table rows the description promises"
+
+
 def test_phase5_decides_the_same_as_the_whole_text(tmp_path: Path) -> None:
     """The acceptance test: a cheaper read that decides differently is wrong, not cheap."""
     ledger = _ledger(tmp_path, st1="✅ done", st2="🔄 in work")

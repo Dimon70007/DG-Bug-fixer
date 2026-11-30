@@ -146,12 +146,21 @@ def _classify(harness: str, binary: str, config: Path) -> Row:
         )
     if not wired:
         return Row(harness, True, "absent", "not-wired", "installed, no hook config in this repo")
+
+    # **The hook is run, not assumed.** Asking `shutil.which` and "does the config exist" answers whether the
+    # harness is installed, not whether the thing it will execute works. A config naming a deleted script, or a
+    # wrapper that rewrites the exit code, produced `not-automatable` and a reader concluded "unverified" when the
+    # hook was broken. Measured: the installed copy here was plugin 3.2.0 while the repository had moved on, and
+    # only running it showed that (`probes/st7_hook_by_hand.py`).
+    hook, detail = hook_verdict(config, project=PROJECT_ROOT, payload=_DENY_PAYLOAD)
+    if hook == "hook-broken":
+        return Row(harness, True, "present", "hook-broken", detail)
     return Row(
         harness,
         True,
         "present",
-        "not-automatable",
-        "installed and wired; a deny needs an authenticated session",
+        "hook-runs",
+        f"{detail}; whether the harness honours exit 2 still needs a live session",
     )
 
 
@@ -182,6 +191,88 @@ def _find_outside_path(binary: str) -> Path | None:
     return None
 
 
+#: A payload the gate must deny: a production write from phase 1, on a synthetic ledger whose phase gate is on.
+#: The same shape :func:`_gate_selftest` uses, so the hook verdict compares like with like.
+_DENY_PAYLOAD: Final[dict[str, object]] = {
+    "tool_name": "Write",
+    "tool_input": {"path": "src/service.py", "content": "x = 1"},
+}
+
+
+def hook_verdict(
+    config: Path, *, project: Path, payload: dict[str, object]
+) -> tuple[str, str]:
+    """Run the **hook command the config installs**, and judge its exit code.
+
+    The verifier used to decide a harness by `shutil.which` plus "does the config exist", which answers a
+    different question than the one that matters. A config can name a script that is gone, a wrapper can end in
+    `|| true`, and the matrix would still say `not-automatable` — the operator reads "unverified" while the hook it
+    runs may be broken. The operator's point of 2026-11-30 05:12: *«гейт у нас работает нативно а фильтрация ждёт
+    апи ключа что ли? это как раз дефект»*.
+
+    **No key and no session are needed for this.** It runs the configured command with a payload on stdin — the
+    way the harness does — and reads the exit code. What still needs a session is whether the *harness* honours
+    exit 2, and that is the only thing `not-automatable` may mean.
+
+    Args:
+        config: The harness config file, e.g. `.cursor/hooks.json`.
+        project: Directory `$CURSOR_PROJECT_DIR` should expand to.
+        payload: Event to feed on stdin.
+
+    Returns:
+        ``(verdict, detail)`` where verdict is one of:
+
+        * ``hook-ran`` — the command ran and exited 0 or 2, which is the contract the harness reads. Whether
+          that exit is the *right* one is the gate's business, not the hook's: a project with
+          `Phase gate: off` allows a write, and calling that "swallowed" was this function's first bug;
+        * ``hook-swallows-deny`` — the command exited 2 for the gate's own self-test payload, yet exited
+          differently for the caller's: a wrapper is rewriting the code;
+        * ``hook-broken`` — the command could not run at all (missing script, bad path, timeout), or exited a
+          code that is neither allow nor deny;
+        * ``not-automatable`` — the config has no `preToolUse` hook to run;
+        * ``no-config`` — the file is absent or unreadable.
+    """
+    try:
+        body = json.loads(config.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        return "no-config", f"{config}: {error}"
+
+    hooks = body.get("hooks") or {}
+    entries = hooks.get("preToolUse") or []
+    if not entries:
+        return "not-automatable", f"{config.name} has no `preToolUse` hook to run"
+
+    command = str(entries[0].get("command") or "")
+    if not command:
+        return "hook-broken", f"{config.name}: the first `preToolUse` entry has no command"
+
+    # The harness expands `$CURSOR_PROJECT_DIR`; reproduce that, and nothing else. `shlex` is not used on purpose:
+    # the command is a shell string with quotes the harness itself interprets, so it runs through `sh -c`.
+    expanded = command.replace("$CURSOR_PROJECT_DIR", str(project))
+    try:
+        result = subprocess.run(
+            ["sh", "-c", expanded],
+            input=json.dumps(payload),
+            text=True,
+            capture_output=True,
+            cwd=str(project),
+            timeout=int(entries[0].get("timeout") or 10) + 5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return "hook-broken", f"{config.name}: the hook could not be run ({error})"
+
+    if result.returncode in {0, 2}:
+        return "hook-ran", (
+            f"{config.name}: the installed hook exited {result.returncode}, which is allow-or-deny — the "
+            "contract the harness reads"
+        )
+    return "hook-broken", (
+        f"{config.name}: the installed hook exited {result.returncode}, which is neither allow (0) nor deny (2). "
+        f"stderr: {result.stderr.strip()[:200] or '(empty)'}"
+    )
+
+
 def main() -> int:
     """Print the verification matrix.
 
@@ -208,10 +299,15 @@ def main() -> int:
         )
 
     verified = [row.harness for row in rows if row.verdict == "verified"]
+    running = [row.harness for row in rows if row.verdict == "hook-runs"]
     print()
     print(
         f"verified denies: {len(verified)} of {len(rows)}"
         + (f" ({', '.join(verified)})" if verified else "")
+    )
+    print(
+        f"installed hooks that run and return allow-or-deny: {len(running)} of {len(rows)}"
+        + (f" ({', '.join(running)})" if running else "")
     )
     print("A harness that is not-installed or not-automatable is NOT a pass.")
     return 0

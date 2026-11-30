@@ -142,7 +142,11 @@
         "route_verb_v3::test_a_confirmed_last_probe_says_proven_and_not_research",
         "route_verb_v3::test_the_route_verb_does_not_read_the_sub_files_for_prose",
         "route_verb_v3::test_an_unauthorized_reset_is_a_refusal_not_a_count",
-        "route_verb_v3::test_two_in_work_rows_are_a_refusal"
+        "route_verb_v3::test_two_in_work_rows_are_a_refusal",
+        "verify_hook_v3::test_the_verifier_runs_the_installed_hook_and_not_only_the_gate",
+        "verify_hook_v3::test_a_hook_that_points_at_nothing_is_reported_as_broken",
+        "verify_hook_v3::test_a_hook_that_returns_a_non_contract_code_is_reported_as_broken",
+        "verify_hook_v3::test_the_live_project_hook_can_be_run_and_returns_a_contract_code"
       ]
     },
     "3": {

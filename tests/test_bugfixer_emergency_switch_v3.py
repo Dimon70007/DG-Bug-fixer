@@ -119,6 +119,34 @@ def test_the_documentation_explains_the_switch_and_its_two_ways_out() -> None:
     )
 
 
+def test_the_docs_say_the_switch_is_not_what_lets_phase_1_record_its_results() -> None:
+    """The operator's question of 05:23, which the docs answered badly by omission.
+
+    *«в фазе 1 создаются тесты и их нужно указывать в задаче и также результаты тестов как baseline а мы запись в
+    задачу запретили»* — the write was never forbidden, but both documents said only "what the switch does not
+    disable" and never "what phase 1 can write without it". A reader concluding that a baseline needs the switch
+    would put `Phase gate: off` in a bug-fix ledger and lose the guard for the rest of the run.
+
+    Both documents are checked: `README.md` is the operator's page and `SKILL.md` is the agent's, and the omission
+    was in both.
+    """
+    for name in ("SKILL.md", "README.md"):
+        text = (jrnl.SKILL_DIR / name).read_text(encoding="utf-8")
+        start = text.index("Phase gate: off")
+        end = text.find("\n## ", start)
+        section = text[start : end if end != -1 else len(text)]
+        assert "BASELINE:" in section, (
+            f"{name} does not say that phase 1 can record `BASELINE:` without the switch — the reader then "
+            "believes the switch is needed to save a baseline"
+        )
+        assert "production source" in section, (
+            f"{name} does not name the one thing the switch actually buys"
+        )
+        assert "invariant 31" in section or "in every\nphase" in section or "every" in section, (
+            f"{name} does not say the task file is writable in every phase"
+        )
+
+
 def test_the_switch_is_not_a_default_anywhere() -> None:
     """The rule must stay on unless a ledger opts out: an opt-out that ships enabled protects nothing."""
     readme = (jrnl.SKILL_DIR / "README.md").read_text(encoding="utf-8")

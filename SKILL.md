@@ -1274,6 +1274,22 @@ not edited in phases 0–3 and 5". Terminal statuses, the attempt limit, journal
 scan and the project boundaries keep working — the switch does not disable them, and that is pinned
 by `test_the_switch_does_not_disable_the_gate` and its neighbours.
 
+**And it is not what lets phase 1 write down its results.** The task file is writable in **every**
+phase without any switch (invariant 31): `## Phase 1 results`, `FAILING TEST:`, `BASELINE:`, the
+clarifications, a `### H<n>` or a `### F<n>` are all normal writes to the ledger, and so are the test
+files phase 1 exists to create and any `*.md` document (invariant 46). The switch is needed for one
+thing only — editing **production source** during phase 1, which is what a tooling task does:
+
+| Phase 1, nothing switched | With `Phase gate: off` |
+|---|---|
+| the task file, tests, documents — allowed | the same, plus production source |
+| production source — refused | production source — allowed |
+
+So do not reach for the switch to record a baseline: that write is allowed either way, and adding the
+line to a bug-fix ledger removes a guard the run is supposed to have. Measured, `rc=0`:
+`probes/st7_phase1_writes.py` runs the four calls and `probes/st7_phase_gate_off.py` shows the one rule
+the switch lifts and the four it does not.
+
 **The line must be a whole line.** The phrase "instrumental ledgers write `Phase gate: off`" in prose
 is not a switch — markers are read from the start of a line (§4). Case does not matter.
 

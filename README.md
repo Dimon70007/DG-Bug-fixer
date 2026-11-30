@@ -711,6 +711,14 @@ the project boundary still apply (`test_the_switch_does_not_disable_the_gate` an
 The line has to be a whole line: prose that *mentions* the switch does not trip it, because markers
 are read from the start of a line. Case does not matter.
 
+**And the switch is not what lets phase 1 record its results.** The task file is writable in every
+phase without it (invariant 31) — `## Phase 1 results`, `FAILING TEST:`, `BASELINE:`, the
+clarifications, a `### H<n>` — and so are the tests phase 1 exists to write and any `*.md` document
+(invariant 46). The switch buys one thing: editing **production source** during phase 1, which is what
+a tooling task does. Adding it to a bug-fix ledger removes a guard the run is supposed to have, so do
+not reach for it to save a baseline: that write is allowed either way
+(`probes/st7_phase1_writes.py`, `probes/st7_phase_gate_off.py`).
+
 **What the switch does not fix.** A defect in the gate itself — an unknown tool name, a broken
 contract — is not a phase, so the switch does not repair it: the gate refuses with the switch on
 too. That needs a fix to the gate, done with `--dev-plugin`, or removal of the hook.

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import shlex
@@ -1836,7 +1837,16 @@ def ledger_texts(ledger: Path) -> LedgerTexts:
     rows = parse_subtasks(loaded.main.text)
     if not rows:
         return loaded
-    open_rows = [row for row in rows if row.marker == "⬜"]
+    in_work = [row.id for row in rows if row.marker == texts_module.IN_WORK_MARKER]
+    if len(in_work) > 1:
+        # The marker is the run's pointer; two of them is a refusal, carried out by `require_active`.
+        return loaded.with_active("", all_closed=False).with_ambiguous(tuple(in_work))
+    if in_work:
+        return loaded.with_active(in_work[0], all_closed=False)
+    # Any row that is not closed is open — `⬜` and `⚠️` alike. Naming markers here was the defect: `⚠️` is
+    # two code points and an enumeration of two spellings silently excluded it, so a table open only at
+    # `⚠️` resolved nothing (`probes/phase6_single_marker_set.py`).
+    open_rows = [row for row in rows if not row.closed]
     if open_rows:
         return loaded.with_active(open_rows[0].id, all_closed=False)
     return loaded.with_active("", all_closed=True)
@@ -2009,6 +2019,96 @@ def _closed_subtask(text: LedgerTexts, fragment: Fragment) -> bool:
     return any(
         row.id == subtask and row.closed for row in parse_subtasks(text.main.text)
     )
+
+
+#: The phase-2 filter is a property of the **record format**, and the record format's marker patterns are
+#: owned by the state machine (the module the edges read them from). Delegated, not restated: a filter with its
+#: own copy of four field rows is the regex Q3 rejects. `_state_module` is loaded lazily because that module
+#: imports this one.
+def phase2_line_classes() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The line classes the phase-2 filter keeps, by name.
+
+    Returns:
+        ``(name, pattern)`` pairs, from the one owner in `bugfixer_gate_state`.
+    """
+    return _state_module().phase2_line_classes()
+
+
+def literal_marker_names() -> list[str]:
+    """The names of the marker classes, without the format's own.
+
+    Returns:
+        Names, in declaration order.
+    """
+    return [name for name, _pattern in _state_module().LITERAL_MARKERS]
+
+
+def _state_module() -> ModuleType:
+    """The state machine module, loaded once by path.
+
+    Loaded lazily because the state module imports *this* one: a top-level import would be a cycle, and the two
+    genuinely need each other's answers.
+
+    Returns:
+        The loaded :mod:`bugfixer_gate_state` module.
+    """
+    global _STATE_MODULE
+    if _STATE_MODULE is None:
+        path = _HERE / "bugfixer_gate_state.py"
+        spec = importlib.util.spec_from_file_location("bugfixer_gate_state_markers", path)
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _STATE_MODULE = module
+    return _STATE_MODULE
+
+
+_STATE_MODULE: ModuleType | None = None
+
+
+def distill_phase2(text: "str | LedgerTexts") -> str:
+    """The text phase 2 decides from: the main task whole, every sub-file reduced to its format.
+
+    Phase 2 reads two things — the attempt count and the last verdict — and neither is prose. What the filter
+    keeps is every line class the record format defines, which is more than those two on purpose: the same
+    phase has to leave the table able to answer `FIRST_GUESS` and `PROVEN` afterwards, and a filter that made
+    the next edge impossible would save tokens and cost a phase (ST-6 Q3, measured).
+
+    **Reading is not optional, and it happens first.** An unreadable sub-file is refused here with the file
+    named, before any reduction: `ledger_texts._read` returns an empty fragment for a file it cannot open, and
+    an empty fragment answers `ALREADY_TRIED` with "no attempt yet" — the exact re-probe the guard exists to
+    prevent (ST-6 Q4).
+
+    Args:
+        text: Ledger contents, or the main task plus its sub-files.
+
+    Returns:
+        One string: the main task's text, then each sub-file's reduced text, in reading order.
+
+    Raises:
+        UnreadableSubtaskError: When a sub-file exists and could not be read.
+        NoOpenSubtaskError: When the ledger is split and no row is open — a finished task is not an empty one.
+        AmbiguousSubtaskError: When more than one row claims to be in work.
+    """
+    if isinstance(text, str):
+        return text
+    if not text.is_split:
+        # An inline ledger has no sub-files: the whole text is the read, unchanged (ST-6 Q4).
+        return text.main.text
+    for fragment in text.subfiles:
+        if fragment.unreadable:
+            raise UnreadableSubtaskError(
+                f"cannot read the sub-task file {fragment.label} ({fragment.path}), so phase 2 cannot "
+                "tell which hypotheses were already paid for. An unreadable file is not an empty one: "
+                "fix its permissions or remove it from the task folder. Deciding from an empty read "
+                "would send the run to re-probe a hypothesis that was already paid for."
+            )
+    text.require_active()
+    filter_record = _state_module().filter_record_text
+    parts = [text.main.text]
+    parts.extend(filter_record(fragment.text) for fragment in text.subfiles)
+    return "\n\n".join(parts)
 
 
 def count_rechecks(text: str, hypothesis: str) -> int:
@@ -2490,13 +2590,32 @@ _SUBTASK_ROW_RE: Final[re.Pattern[str]] = re.compile(
     r"^\|\s*\*{0,2}(ST-[\w.]+)\*{0,2}\s*\|([^|]*)\|([^|]*)\|([^|]*)\|", re.MULTILINE
 )
 
-#: The documented status markers (§5.3a). A table is the status table only when at least one of
-#: its rows carries one: a fourth cell holding an invariant number (`52`, `43,`) belongs to a
-#: different table, however much its first cell looks like `ST-<n>` (TASK-086, measured).
-_SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⚠️", "⬜", "⏭", "❌"})
+#: The documented status markers (§5.3a). **One owner:** this is the module `ledger_texts` defines, imported
+#: rather than restated. Two copies is how the table's two parsers drifted — measured, `⚠️` is two code points,
+#: the loader's one-code-point slice dropped it, and a table open only at `⚠️` resolved no active subtask
+#: (`probes/phase6_single_marker_set.py`).
+SUBTASK_MARKERS: Final[frozenset[str]] = texts_module.SUBTASK_MARKERS
 
 #: Markers that mean "the gate may treat this sub-task as closed". Everything else is open.
-_CLOSED_SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⏭", "❌"})
+CLOSED_SUBTASK_MARKERS: Final[frozenset[str]] = texts_module.CLOSED_SUBTASK_MARKERS
+
+#: The marker that says "this run is on this row now"; at most one row per ledger.
+IN_WORK_MARKER: Final[str] = texts_module.IN_WORK_MARKER
+
+#: The same two names the rest of this module already used, kept as aliases so a reader of either spelling
+#: reaches the one owner.
+_SUBTASK_MARKERS: Final[frozenset[str]] = SUBTASK_MARKERS
+_CLOSED_SUBTASK_MARKERS: Final[frozenset[str]] = CLOSED_SUBTASK_MARKERS
+
+#: `AmbiguousSubtaskError` and `AmbiguousMarkerError` are different questions: the first is two rows saying
+#: where the run is, the second is two `Working on:` lines in one file. Both are re-exported so a caller that
+#: catches one does not have to know which module defines it.
+AmbiguousSubtaskError = texts_module.AmbiguousSubtaskError
+
+#: Raised by :func:`distill_phase2` when a sub-file could not be read. Phase 2 must not decide from an empty
+#: read: an empty fragment answers "no attempt yet", which is how a paid hypothesis gets re-probed.
+class UnreadableSubtaskError(RuntimeError):
+    """A sub-file phase 2 had to read could not be read."""
 
 #: Markers whose meaning depends on a written reason. A skip without one is an omission.
 _SUBTASK_NEEDS_REASON: Final[frozenset[str]] = frozenset({"⏭"})

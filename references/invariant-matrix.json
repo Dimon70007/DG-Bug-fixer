@@ -94,7 +94,20 @@
         "decomposition_v3::test_the_parent_of_a_decomposed_subtask_is_read_from_its_row",
         "decomposition_v3::test_children_of_a_subtask_are_listed_in_table_order",
         "split_economics_v3::test_splitting_further_than_the_work_divides_only_adds_the_list",
-        "split_economics_v3::test_the_verdict_survives_a_filter_that_drops_the_prose"
+        "split_economics_v3::test_the_verdict_survives_a_filter_that_drops_the_prose",
+        "phase2_without_prose_v3::test_the_marker_set_has_six_markers_and_they_do_not_overlap",
+        "phase2_without_prose_v3::test_the_two_parsers_agree_on_every_marker",
+        "phase2_without_prose_v3::test_a_warned_rows_file_is_the_active_one",
+        "phase2_without_prose_v3::test_the_in_work_row_wins_over_the_first_queued_row",
+        "phase2_without_prose_v3::test_a_ledger_with_no_in_work_row_still_resolves_the_first_open_one",
+        "phase2_without_prose_v3::test_two_in_work_rows_are_refused_naming_the_table",
+        "phase2_without_prose_v3::test_the_filter_keeps_the_record_heading_and_its_outcome",
+        "phase2_without_prose_v3::test_already_tried_decides_the_same_on_the_filtered_and_the_whole_text",
+        "phase2_without_prose_v3::test_the_filter_keeps_every_guard_answer_not_only_already_tried",
+        "phase2_without_prose_v3::test_the_filter_is_a_rule_over_the_gate_markers",
+        "phase2_without_prose_v3::test_a_class_that_keeps_nothing_is_not_declared",
+        "phase2_without_prose_v3::test_an_inline_ledger_is_read_whole_and_still_decides",
+        "phase2_without_prose_v3::test_an_all_closed_table_refuses_instead_of_reading_nothing"
       ]
     },
     "3": {
@@ -407,7 +420,8 @@
         "secret_repair_v3::test_an_unreconstructable_edit_falls_back_to_the_file",
         "secret_repair_v3::test_the_fix_to_a_subtask_file_is_allowed",
         "secret_repair_v3::test_the_ledger_itself_is_a_record",
-        "skill::test_the_reader_table_excludes_secrets_explicitly"
+        "skill::test_the_reader_table_excludes_secrets_explicitly",
+        "phase2_without_prose_v3::test_an_unreadable_sub_file_refuses_before_the_filter"
       ]
     },
     "27": {
@@ -860,7 +874,7 @@
       ]
     },
     "50": {
-      "text": "**A subtask is a file in a directory, not a file with a dot.** `tasks/TASK-<n>/ST-<k>.md` does not fall under the `tasks/TASK-*.md` glob, so it does not hijack the ledger; `tasks/TASK-<n>.ST-<k>.md` does fall under it and does hijack. `## Task`, `STATUS:`, `Counter reset:` and the journal live only in the main task: a sub-file contains none of them and is not a ledger (§5.3a). **A subtask's status lives only in the main task's table:** the gate opens sub-files for secrets and `### F<n>` records, but not for statuses, so a status written only in a sub-file does not exist for the plugin. The first character of the status cell is a marker from the set `✅`/`⚠️`/`⬜`/`⏭`/`❌`; `✅`, `⏭` and `❌` mean \"closed\", `⚠️` and `⬜` — \"open\". `⏭` without a reason in the same cell → `deny`",
+      "text": "**A subtask is a file in a directory, not a file with a dot.** `tasks/TASK-<n>/ST-<k>.md` does not fall under the `tasks/TASK-*.md` glob, so it does not hijack the ledger; `tasks/TASK-<n>.ST-<k>.md` does fall under it and does hijack. `## Task`, `STATUS:`, `Counter reset:` and the journal live only in the main task: a sub-file contains none of them and is not a ledger (§5.3a). **A subtask's status lives only in the main task's table:** the gate opens sub-files for secrets and `### F<n>` records, but not for statuses, so a status written only in a sub-file does not exist for the plugin. The first character of the status cell is a marker from the set `✅`/`⚠️`/`⬜`/`🔄`/`⏭`/`❌`; `✅`, `⏭` and `❌` mean \"closed\", `⚠️`, `⬜` and `🔄` — \"open\". `🔄` marks the row this run is on and at most one row may carry it; two are a refusal. `⏭` without a reason in the same cell → `deny`",
       "tests": [
         "subtasks_v3::test_a_subtask_directory_does_not_steal_the_ledger",
         "subtasks_v3::test_the_dotted_naming_would_steal_the_ledger",
@@ -883,7 +897,10 @@
         "end_to_end_split_v3::test_doctor_passes_on_a_project_whose_ledger_is_split",
         "decomposition_v3::test_five_entries_into_one_subtask_are_counted",
         "decomposition_v3::test_the_state_cli_suggests_decomposition_after_five_visits",
-        "decomposition_v3::test_the_suggestion_is_not_a_refusal"
+        "decomposition_v3::test_the_suggestion_is_not_a_refusal",
+        "phase2_without_prose_v3::test_the_journal_subtask_field_is_a_visit_count_not_a_pointer",
+        "phase2_without_prose_v3::test_a_table_that_disagrees_with_the_journal_is_refused",
+        "phase2_without_prose_v3::test_an_agreeing_journal_is_not_refused"
       ]
     },
     "51": {

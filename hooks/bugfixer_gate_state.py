@@ -37,6 +37,14 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Final, NamedTuple
 
+# The record format — marker strings, record shape, the subtask table — belongs to `lib/bugfixer`, which this
+# module may import directly: the dependency runs one way (hooks -> lib) and the gate is loaded by path only.
+_PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+if str(_PLUGIN_ROOT / "lib") not in sys.path:
+    sys.path.insert(0, str(_PLUGIN_ROOT / "lib"))
+
+from bugfixer import ledger_texts as _lib_texts  # noqa: E402
+
 STATE_SUFFIX: Final[str] = ".bugfixer.jsonl"
 """Kept for callers that build the path themselves; the format lives in the journal module."""
 VALID_PHASES: Final[tuple[int, ...]] = (1, 2, 3, 4, 5)
@@ -114,11 +122,99 @@ _NEW_INFO_RE: Final[re.Pattern[str]] = re.compile(M + r"NEW INFORMATION:", re.MU
 #: The agent named the criterion when two metrics disagreed (step 4.7a).
 _RESOLUTION_RE: Final[re.Pattern[str]] = re.compile(M + r"Resolution:", re.MULTILINE)
 
+#: The active-hypothesis pointer. Defined here as well as in the gate because the phase-2 filter needs it and
+#: the gate imports *this* module, not the other way round; `test_the_two_active_hypothesis_patterns_agree`
+#: holds the two spellings together.
+_WORKING_ON_RE: Final[re.Pattern[str]] = re.compile(M + r"Working on:\s*(H\d+)\s*$", re.MULTILINE)
+
 #: A markdown table row, to find the §11 results table header.
 _TABLE_ROW_RE: Final[re.Pattern[str]] = re.compile(r"^\|.*\|[ \t]*$", re.MULTILINE)
 
 #: A number, for counting the delta triple.
 _NUMBER_RE: Final[re.Pattern[str]] = re.compile(r"-?\d+(?:\.\d+)?")
+
+#: The marker-line patterns of a record, by the name a reader knows them by. **One table**, built from the
+#: constants above rather than restated: the phase-2 filter walks it, so a marker this module enforces is a
+#: class in the filter, and a class that matches nothing on a real fixture is decoration to delete (ST-6 Q3).
+#: A filter that named four field rows — the version this replaces — drops the fifth the day a record grows one.
+LITERAL_MARKERS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+    ("attempt", _ATTEMPT_RE),
+    ("working on", _WORKING_ON_RE),
+    ("fact red", _RED_FACT_RE),
+    ("fact green", _GREEN_FACT_RE),
+    ("fact logs", _LOGS_FACT_RE),
+    ("fact delta", _DELTA_RE),
+    ("fact regression", _REGRESSION_RE),
+    ("bug nature", _BUG_RE),
+    ("revert", _REVERT_RE),
+    ("secrets scan", _SECRETS_RE),
+    ("corner cases", _CORNER_RE),
+    ("merge", _MERGE_RE),
+    ("new information", _NEW_INFO_RE),
+    ("red test", _RED_TEST_RE),
+    ("baseline", _BASELINE_RE),
+)
+
+#: The record format's own lines, as classes: a record's or hypothesis's heading, its `#### Records` list, its
+#: verdict bullets, its `| Field | Value |` table (kept whole, by position), and the results-table header —
+#: which is what :func:`results_table_present` reads, since its **columns** are the contract, not its rows.
+#:
+#: Compiled with ``MULTILINE`` even though the filter walks line by line: `^`/`$` must mean the same thing
+#: whether a caller applies a class to one line or to a whole fragment, and a pattern that only worked inside
+#: the walk would answer "kept nothing" to a test that asked about the text.
+FORMAT_CLASSES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+    ("record or hypothesis heading", re.compile(r"^#{3,4}\s+(?:F|H)\d+\s+—\s+.+$", re.MULTILINE)),
+    ("records list heading", re.compile(r"^####\s+Records\s*$", re.MULTILINE)),
+    ("verdict bullet", re.compile(r"^[ \t]*[-*][ \t]+F\d+[ \t]*→[ \t]*[A-Z][A-Z ]*", re.MULTILINE)),
+    ("field table header", re.compile(r"^\|\s*Field\s*\|\s*Value\s*\|", re.MULTILINE)),
+    ("field table rule", re.compile(r"^\|[-\s:|]+\|$", re.MULTILINE)),
+    ("results table header", re.compile(r"^\|.*\bДо\b.*\bПосле\b.*\bПорог\b.*\bВывод\b", re.MULTILINE)),
+)
+
+#: Index of the field-table header in :data:`FORMAT_CLASSES`; the walk needs the table's first line by name.
+_FIELD_HEADER: Final[int] = 3
+
+
+def phase2_line_classes() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The line classes the phase-2 filter keeps, by name.
+
+    One table for the filter and the markers together, so a marker added to the format is a class in the
+    filter: that is what makes it a rule over the record format rather than a pattern fitted to one record
+    (ST-6 Q3, measured — `probes/phase6_phase2_filter_rule.py`).
+
+    Returns:
+        ``(name, pattern)`` pairs: the format's own classes first, then one per literal marker.
+    """
+    return (*FORMAT_CLASSES, *LITERAL_MARKERS)
+
+
+def filter_record_text(text: str) -> str:
+    """Keep the lines the record format defines, drop the prose around them.
+
+    The one piece of state is whether the walk is inside a ``| Field | Value |`` table: entered by the header,
+    left by the first line that is not a row. Everything else is a line class.
+
+    Args:
+        text: One fragment's contents.
+
+    Returns:
+        The reduced text, original order preserved.
+    """
+    kept: list[str] = []
+    in_table = False
+    for line in text.splitlines():
+        if in_table:
+            if line.startswith("|"):
+                kept.append(line)
+                continue
+            in_table = False
+        if FORMAT_CLASSES[_FIELD_HEADER][1].match(line):
+            in_table = True
+            kept.append(line)
+            continue
+        if any(pattern.match(line) for _name, pattern in phase2_line_classes()):
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def _load_gate() -> ModuleType:
@@ -151,6 +247,9 @@ _journal = ledger_readers.journal
 #: reason every other reader is: the gate is loaded by path, and a second copy of a module is a second
 #: answer to the same question.
 texts_module = ledger_readers.texts_module
+
+#: The marker that says "this run is on this row now"; at most one row per ledger.
+IN_WORK_MARKER: Final[str] = texts_module.IN_WORK_MARKER
 
 
 def __getattr__(name: str):
@@ -267,6 +366,61 @@ def attempt_count(ledger_text: str | "ledger_readers.LedgerTexts") -> int:
         return ledger_readers.count_attempts(ledger_text)
     except ledger_readers.CounterResetError:
         return -1
+
+
+def _journal_subtask_disagreement(
+    text: "ledger_readers.LedgerTexts", last_advanced: str
+) -> str | None:
+    """Whether the table and the journal name different subtasks, in one line.
+
+    The table says where the run is (`🔄`); the journal says where it has been, as `advance` records, and its
+    `subtask` field is a visit count — not a second answer to the same question (ST-6 Q2). So a disagreement
+    cannot be reconciled by preferring one: the table is right about intent and the journal about history, and
+    either choice made silently is a wrong one.
+
+    Args:
+        text: The run's fragments, with the active subtask already resolved.
+        last_advanced: ``ST-<k>`` of the last `advance` this run made, or empty when there is none.
+
+    Returns:
+        A sentence naming both ids, or ``None`` when they agree or when either side is silent.
+    """
+    table_says = text.active
+    journal_says = last_advanced
+    if not table_says or not journal_says or table_says == journal_says:
+        return None
+    return (
+        f"{text.main.label} marks `{table_says}` in work (`{IN_WORK_MARKER}`), but the "
+        f"journal's last advance was made for `{journal_says}`. The table is the pointer and the journal is "
+        "the history, so this is a marker moved without the run moving, or the reverse — decide which "
+        "one happened and correct it. `bugfixer state <ledger> subtasks` prints both."
+    )
+
+
+def subtask_disagreement(ledger: Path, text: "ledger_readers.LedgerTexts") -> str | None:
+    """Whether the table and the journal name different subtasks, reading the journal itself.
+
+    The one public entry: a caller that passed a `last_advanced` it guessed would be comparing the table with
+    its own guess, which is the drift this check exists to catch.
+
+    Args:
+        ledger: The task file, whose journal holds the advance history.
+        text: The run's fragments, with the active subtask already resolved.
+
+    Returns:
+        A sentence naming both ids, or ``None`` when they agree, when either side is silent, or when the
+        journal cannot be read (an unstarted run has no journal, and that is not a disagreement).
+    """
+    try:
+        events = _journal.read_events(ledger)
+    except _journal.JournalError:
+        return None
+    advances = [
+        str(record.get("subtask") or "")
+        for record in events
+        if record.get("event") == "advance" and record.get("subtask")
+    ]
+    return _journal_subtask_disagreement(text, advances[-1] if advances else "")
 
 
 def active_hypothesis_id(ledger_text: str | "ledger_readers.LedgerTexts") -> str:

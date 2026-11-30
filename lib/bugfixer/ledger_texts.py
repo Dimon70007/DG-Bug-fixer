@@ -73,11 +73,14 @@ class Fragment:
         label: File name for a refusal, or :data:`INLINE_LABEL` for a bare string.
         text: Full contents.
         path: File it was read from, or ``None`` for an inline string.
+        unreadable: Whether the file exists and could not be read. Distinct from an empty ``text``, because a
+            reader that must not crash on a broken file still has to be able to tell "empty" from "unknown".
     """
 
     label: str
     text: str
     path: Path | None = None
+    unreadable: bool = False
 
 
 @dataclass(frozen=True)
@@ -87,15 +90,17 @@ class LedgerTexts:
     Attributes:
         main: The main task — `STATUS:`, `## Task`, `## Report`, the subtask list.
         subfiles: Sub-task files, table order first.
-        active: ``ST-<k>`` of the first ``⬜`` row of the subtask table, or empty when the ledger
-            has no table (an inline ledger) or every row is closed.
+        active: ``ST-<k>`` of the row marked `🔄` (in work), or of the first ``⬜`` row when no row is
+            marked, or empty when the ledger has no table (an inline ledger) or every row is closed.
         all_closed: Whether a subtask table exists and none of its rows is open.
+        ambiguous: The rows marked `🔄` when more than one is, in table order; empty otherwise.
     """
 
     main: Fragment
     subfiles: tuple[Fragment, ...] = ()
     active: str = ""
     all_closed: bool = False
+    ambiguous: tuple[str, ...] = ()
     _by_subtask: dict[str, Fragment] = field(default_factory=dict, repr=False, compare=False)
 
     def texts(self) -> tuple[Fragment, ...]:
@@ -147,13 +152,22 @@ class LedgerTexts:
         Returns:
             The fragment the run is working on.
 
-        Raises:
+    Raises:
             NoOpenSubtaskError: When the table exists and no row is open. The message names the
                 table, because the fix is a marker there, not a file that failed to parse.
+            AmbiguousSubtaskError: When more than one row carries :data:`IN_WORK_MARKER`.
         """
         fragment = self.active_fragment()
         if fragment is not None:
             return fragment
+        if self.ambiguous:
+            raise AmbiguousSubtaskError(
+                f"{self.main.label} marks more than one subtask `{IN_WORK_MARKER}` ("
+                + ", ".join(self.ambiguous)
+                + f"). `{IN_WORK_MARKER}` means \"this run is on this row now\", so at most one row "
+                "may carry it. Leave one in work and put the others back to `⬜` (queued) or "
+                "`⚠️` (partial, remainder enumerable)."
+            )
         if self.all_closed:
             raise NoOpenSubtaskError(
                 f"every subtask row in {self.main.label} is closed (`✅`, `⏭` or `❌`), so there is "
@@ -177,6 +191,29 @@ class LedgerTexts:
             This object with ``active`` and ``all_closed`` set.
         """
         return replace(self, active=subtask_id, all_closed=all_closed)
+
+    def in_work_rows(self, rows: list[tuple[str, str]]) -> list[str]:
+        """The rows whose marker says the run is on them.
+
+        Args:
+            rows: ``(id, cell)`` pairs in table order.
+
+        Returns:
+            Ids carrying :data:`IN_WORK_MARKER`, in table order: empty, one, or — the state that is a
+            refusal — more than one.
+        """
+        return [row_id for row_id, cell in rows if markers_of(cell) == IN_WORK_MARKER]
+
+    def with_ambiguous(self, subtask_ids: tuple[str, ...]) -> LedgerTexts:
+        """A copy carrying the rows that all claim to be in work.
+
+        Args:
+            subtask_ids: The `🔄` rows, in table order.
+
+        Returns:
+            This object with ``ambiguous`` set.
+        """
+        return replace(self, ambiguous=subtask_ids)
 
 
 def subtask_id_of(path: Path) -> str:
@@ -262,9 +299,11 @@ def record_files(ledger: Path) -> list[Path]:
 def _read(path: Path) -> Fragment:
     """Read one file into a fragment.
 
-    An unreadable sub-file becomes an empty fragment rather than an exception: the secret scan
-    already refuses that case with a message naming the file, and a reader crashing on it would
-    replace a useful refusal with a traceback.
+    An unreadable sub-file becomes an empty fragment rather than an exception, and is **marked**: the secret
+    scan already refuses that case with a message naming the file, and a reader crashing on it would replace a
+    useful refusal with a traceback. But an empty text is not the same statement as an unread one — measured,
+    a guard that decided from the empty fragment answered "no attempt yet" and would have re-probed a
+    hypothesis already paid for (ST-6 Q4) — so the flag travels with the fragment.
 
     Args:
         path: File to read.
@@ -275,8 +314,55 @@ def _read(path: Path) -> Fragment:
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        text = ""
+        return Fragment(label=path.name, text="", path=path, unreadable=True)
     return Fragment(label=path.name, text=text, path=path)
+
+
+#: The documented status markers (§5.3a), **one owner**: the gate imports this set, because the table is
+#: read by two parsers and a second copy is how they drifted (measured: `⚠️` is two code points, the loader's
+#: one-code-point slice dropped it, and a table open only at `⚠️` then resolved no active subtask).
+SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⚠️", "⬜", "🔄", "⏭", "❌"})
+
+#: Markers that mean "the gate may treat this sub-task as closed". Everything else is open.
+CLOSED_SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⏭", "❌"})
+
+#: The marker that says **this run is on this row now**. At most one row may carry it: a pointer that can
+#: point twice is not a pointer, and the resolver refuses rather than taking the first.
+IN_WORK_MARKER: Final[str] = "🔄"
+
+
+class AmbiguousSubtaskError(LookupError):
+    """More than one row says the run is on it.
+
+    Raised by :meth:`LedgerTexts.require_active`, never by the constructor: a ledger in that state is still
+    readable, and refusing to build the texts would make the gate crash on the file it must report about.
+    """
+
+
+def markers_of(cell: str) -> str:
+    """The marker at the front of a status cell, as the gate reads it.
+
+    The gate keeps the first token of the cell; the order reader below must not decide a row is not a row by
+    slicing one code point, because `⚠️` is two. This is the one place both readings can agree, so it lives
+    here rather than being written twice.
+
+    Args:
+        cell: The fourth cell of a subtask row, e.g. ``"⚠️ no progress in 5 visits"``.
+
+    Returns:
+        The marker, or an empty string when the cell does not begin with a documented one.
+    """
+    stripped = cell.strip()
+    token, _, _rest = stripped.partition(" ")
+    if token in SUBTASK_MARKERS:
+        return token
+    # A cell whose marker is followed by no space (`| ✅done |`) still begins with a documented marker —
+    # the gate splits on the first space and reads the joined `✅done`, so the fallback is by length, and
+    # longest-first so `⚠️` is not read as nothing.
+    for marker in sorted(SUBTASK_MARKERS, key=len, reverse=True):
+        if stripped.startswith(marker):
+            return marker
+    return ""
 
 
 def _order_of(main_text: str) -> tuple[str, ...]:
@@ -297,11 +383,24 @@ def _order_of(main_text: str) -> tuple[str, ...]:
         match = _SUBTASK_ROW_RE.match(line)
         if match is None:
             continue
-        status_cell = match.group(4)
-        marker = status_cell.strip()[:1]
-        if marker in _SUBTASK_MARKERS:
+        if markers_of(match.group(4)):
             order.append(match.group(1))
     return tuple(order)
+
+
+def subtask_order(main_text: str) -> tuple[str, ...]:
+    """The subtask ids of the main task's table, in table order.
+
+    Public name for the reader the loader uses: a caller that wants "which rows are rows" must get the same
+    answer here as the gate gets, and a test comparing the two parsers needs somewhere to look.
+
+    Args:
+        main_text: Contents of the main task.
+
+    Returns:
+        Ids in table order.
+    """
+    return _order_of(main_text)
 
 
 #: A sub-task row of the status table (§5.3a). Same shape the gate parses, kept local so this module
@@ -309,9 +408,6 @@ def _order_of(main_text: str) -> tuple[str, ...]:
 _SUBTASK_ROW_RE: Final[re.Pattern[str]] = re.compile(
     r"^\|\s*\*{0,2}(ST-[\w.]+)\*{0,2}\s*\|([^|]*)\|([^|]*)\|([^|]*)\|"
 )
-
-#: The documented status markers. A row is a status row only when its fourth cell carries one.
-_SUBTASK_MARKERS: Final[frozenset[str]] = frozenset({"✅", "⚠️", "⬜", "⏭", "❌"})
 
 
 def load(ledger: Path, *, order: tuple[str, ...] = ()) -> LedgerTexts:

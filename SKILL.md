@@ -442,7 +442,7 @@ succeeds the run is in phase 1**, whatever the ledger now holds, and a phase-1 c
 
 | Step | Action | Record |
 |---|---|---|
-| 2.1 | Read what `ALREADY_TRIED` needs: the attempt count and the last verdict — the whole history, because the read plan is not yet narrowed (**ST-6** measures `64-68%` of it as prose the decision never uses) | — |
+| 2.1 | Read what `ALREADY_TRIED` needs: the attempt count and the last verdict. On a split ledger that is the main task plus each sub-file's **record format** — headings, field tables, verdict bullets, results-table header and marker lines — never the narrative around them (`bugfixer state <ledger> subtasks` prints where the run is). An inline ledger is read whole; a table with no open row, and a sub-file that cannot be read, are refusals rather than empty reads | — |
 | 2.2a | Attempts exist → edge **`ALREADY_TRIED`**; step 2.3 is **not** performed | `### F<n> — route`, `Kind \| route`, `Outcome \| ROUTED` |
 | 2.2b | Otherwise — exactly one obvious hypothesis, in the §"Hypothesis" format, active at once | `F<n>` + `### H0` + `#### Records` + `- F<n> → PROPOSED` + `Working on: H0` |
 | 2.3 | **Only after 2.2b:** edge **`FIRST_GUESS`** | — |
@@ -722,10 +722,22 @@ the marker**, the rest is text for a human:
 | Marker | Meaning | The gate counts it closed |
 |---|---|---|
 | `✅` | done and verified | yes |
-| `⚠️` | partially, the remainder is enumerable | no |
-| `⬜` | open | no |
-| `⏭` | skipped: another subtask did the work | yes, **with a reason** |
 | `❌` | rejected: the approach does not work | yes |
+| `⏭` | skipped: another subtask did the work | yes, **with a reason** |
+| `⬜` | queued: not started, nobody is on it | no |
+| `🔄` | **in work: this run is on this row now** — at most one per ledger | no |
+| `⚠️` | partially, the remainder is enumerable | no |
+
+`🔄` and `⚠️` are both "not finished" and answer different questions: `🔄` says **where the run is**, `⚠️` says
+**what is left**. A row carries one marker, so `🔄` wins while the run is on it and the remainder is the cell's
+text. `bugfixer new` writes `⬜` for every row; the agent flips one to `🔄` when it starts, and back to `⬜`
+when it returns the subtask to the queue. Two `🔄` rows are a refusal: a pointer that can point twice is not a
+pointer. A ledger with no `🔄` row resolves the first `⬜` (or `⚠️`) one, which is what keeps every ledger
+written before this marker working.
+
+**`🔄` is one code point on purpose.** The gate keeps the first token of the status cell and the loader keeps
+`cell.strip()[:1]`, so a two-code-point marker (`⚠️` is U+26A0 U+FE0F) is invisible to one of the two parsers.
+That defect was real and is now held by a test comparing both parsers on all six markers.
 
 The hypothesis verdict (`CONFIRMED`) does not replace the marker: `✅ CONFIRMED` means "done, and
 confirmed", while `CONFIRMED` without a marker means nothing to the gate. `⏭` without a reason is a

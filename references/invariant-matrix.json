@@ -124,8 +124,11 @@
         "read_plans_v3::test_phase5_reads_every_subtask_not_only_the_active_one",
         "read_plans_v3::test_phase5_decides_the_same_as_the_whole_text",
         "read_plans_v3::test_phase5_keeps_the_green_run_and_the_regression_order",
-        "read_plans_v3::test_every_plan_refuses_an_all_closed_table",
-        "read_plans_v3::test_every_plan_refuses_two_in_work_rows"
+        "read_plans_v3::test_every_plan_refuses_two_in_work_rows",
+        "read_plans_v3::test_phase5_skips_a_subtask_with_no_work",
+        "read_plans_v3::test_phase5_reads_the_active_subtask_even_though_it_is_not_closed",
+        "read_plans_v3::test_phase5_reads_a_run_that_finished_on_an_early_subtask",
+        "read_plans_v3::test_an_all_closed_table_is_a_refusal_for_the_plans_that_need_a_subtask"
       ]
     },
     "3": {

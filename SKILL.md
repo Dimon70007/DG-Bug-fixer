@@ -603,10 +603,21 @@ not carry a `Revert:`. At `A` = 10 no edge opens: write `STATUS: LIMIT_REACHED` 
 ## Phase 5 — DECIDE (only after `CONFIRMED`)
 
 **Read the records, not the history.** Run `bugfixer read <ledger> phase5` before checking the criteria: it
-prints the main task whole and every sub-file's **record blocks** (`### H<n>` / `### F<n>` kept whole, results
-tables with their rows, and any `ФАКТ (…)` line written outside a block). Measured on every record-carrying file
-in the repository: **77.5%** of a ledger is prose the decision never reads. The main task is printed whole because
-`## Report` and `## Remaining` live there, outside every record.
+prints the main task whole and the **record blocks** (`### H<n>` / `### F<n>` kept whole, results tables with
+their rows, and any `ФАКТ (…)` line written outside a block) of every sub-task **where work was done**. A subtask
+with no record is not read at all — there is nothing in it to read. Measured on every record-carrying file in the
+repository: **77.5%** of a ledger is prose the decision never reads.
+
+**It reads the active subtask even though it is not closed, and it reads a finished run at all.** When `PROVEN`
+fires, the `CONFIRMED` probe is in the subtask the run is on, and that subtask is still `🔄` — a plan that read
+only the **closed** subtasks reports the *previous* verdict; measured, it reported `REFUTED` and would have
+refused a green run. And a run that found the cause on the second of five subtasks closes the rest `⏭`, so it
+reaches this phase with **no open row at all**: a plan demanding one would refuse exactly that run, advising you
+to mark a finished row `⬜`. So the rule is keyed on the **content** ("has records"), never on the marker:
+`phase5` prints whenever there is something that was done, and `phase2`/`phase4` still refuse a table with no
+open row because they work *on* a subtask.
+
+The main task is printed whole because `## Report` and `## Remaining` live there, outside every record.
 
 | Step | Action | Record |
 |---|---|---|

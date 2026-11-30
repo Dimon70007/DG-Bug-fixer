@@ -2147,8 +2147,15 @@ def distill_phase5(text: "str | LedgerTexts") -> str:
     """The text the decision needs: the main task whole, and every sub-file's **record blocks**, whole.
 
     Measured (`probes/st7_plans_by_phase.py`, ten record-carrying files): **77%** of a ledger is prose outside a
-    record, and **zero** evidence lines sit outside a record — so the simpler plan wins over one that also
-    carried orphan `ФАКТ` lines, and the second candidate is not implemented.
+    record, and **zero** evidence lines sit outside a record — so a plan that also carried orphan `ФАКТ` lines
+    costs the same and is kept as free insurance.
+
+    **Only sub-files that carry work are read** — the operator's refinement of 2026-11-30 04:01: *«нет смысла
+    читать подзадачи, по которым даже работа еще не проведена»*. The rule is keyed on the content and **not** on
+    the marker, because `closed` alone is wrong: when `PROVEN` fires the `CONFIRMED` probe is in the **active**
+    sub-file, which is not closed yet. Measured on a stand built for the distinction, a closed-only plan reported
+    the previous `REFUTED` verdict and would have refused a green run
+    (`probes/st7_phase5_closed_only.py`, `rc=0`).
 
     What it keeps that the phase-2 filter drops: the **results-table rows**, because the report quotes numbers,
     and the prose *inside* a record, because it is the reasoning the verdict rests on.
@@ -2157,12 +2164,10 @@ def distill_phase5(text: "str | LedgerTexts") -> str:
         text: Ledger contents, or the main task plus its sub-files.
 
     Returns:
-        One string: the main task, then each sub-file's record blocks in reading order.
+        One string: the main task, then each sub-file that has records, in reading order.
 
     Raises:
         UnreadableSubtaskError: When a sub-file exists and could not be read.
-        NoOpenSubtaskError: When the ledger is split and no row is open.
-        AmbiguousSubtaskError: When more than one row claims to be in work.
     """
     if isinstance(text, str):
         return text
@@ -2175,10 +2180,23 @@ def distill_phase5(text: "str | LedgerTexts") -> str:
                 "cannot see whether its evidence is there. An unreadable file is not a file without "
                 "evidence: fix its permissions or remove it from the task folder."
             )
-    text.require_active()
-    blocks = _state_module().record_blocks
+    # **No active subtask is required here, and that is the difference from `phase4`.** A run that found the
+    # cause on ST-2 of five closes every remaining row `⏭`, so it reaches phase 5 with **no open row** — and a
+    # plan that demanded one would refuse exactly the run it was written for, with advice to mark a finished
+    # row `⬜` (measured: `probes/st7_early_finish.py`). `phase4` works on one subtask, so it does need the
+    # marker; this phase reads what was done, and "was done" is a property of the content.
+    state = _state_module()
+    blocks = state.record_blocks
     parts = [text.main.text]
-    parts.extend(blocks(fragment.text) for fragment in text.subfiles)
+    # **Only the sub-files where work was done.** A queued or skipped subtask's file has no record, so reading it
+    # buys nothing — the operator's rule of 2026-11-30 04:01. The rule is keyed on the *content* and not on the
+    # marker: `closed` alone is wrong, because when `PROVEN` fires the `CONFIRMED` probe is in the **active**
+    # subtask, which is not closed yet (measured: a closed-only plan reported the previous `REFUTED` verdict —
+    # `probes/st7_phase5_closed_only.py`). And "no open row at all" is the early-finish case, which must read.
+    for fragment in text.subfiles:
+        filtered = blocks(fragment.text)
+        if filtered:
+            parts.append(filtered)
     return "\n\n".join(part for part in parts if part.strip())
 
 

@@ -163,6 +163,74 @@ def test_phase5_reads_every_subtask_not_only_the_active_one(tmp_path: Path) -> N
     assert "### F2 —" in result.stdout
 
 
+def test_phase5_skips_a_subtask_with_no_work(tmp_path: Path) -> None:
+    """A queued subtask has no record, so reading it buys nothing — the operator's rule of 04:01."""
+    ledger = _ledger(tmp_path)
+    folder = tmp_path / "tasks" / "TASK-700"
+    (folder / "ST-2.md").write_text(
+        "# ST-2 — probe the second caller\n\n## Planned steps\nNothing done here yet.\n",
+        encoding="utf-8",
+    )
+    result = _cli("read", str(ledger), "phase5")
+    assert result.returncode == 0, result.stderr
+    assert "Nothing done here yet" not in result.stdout
+    assert "### F1 —" in result.stdout, "the sub-file with work must still be read"
+
+
+def test_phase5_reads_the_active_subtask_even_though_it_is_not_closed(tmp_path: Path) -> None:
+    """**The trap.** A closed-only plan drops the `CONFIRMED` probe, which lives in the active sub-file."""
+    ledger = _ledger(tmp_path, st1="✅ done", st2="🔄 in work")
+    result = _cli("read", str(ledger), "phase5")
+    assert result.returncode == 0, result.stderr
+    assert "### F2 —" in result.stdout, "the active sub-file carries the verdict that justifies phase 5"
+    assert "| Outcome | CONFIRMED |" in result.stdout
+    gate = _load("bugfixer_gate_p5trap", GATE)
+    state = _load("bugfixer_state_p5trap", STATE)
+    printed = result.stdout
+    assert state.verdict_of_last_probe(printed) == "CONFIRMED", (
+        "a plan keyed on `closed` reports the previous verdict and refuses a green run"
+    )
+
+
+def test_phase5_reads_a_run_that_finished_on_an_early_subtask(tmp_path: Path) -> None:
+    """**The operator's counter-example.** Five subtasks, the cause found on ST-2, the rest `⏭`.
+
+    Such a run reaches phase 5 with **no open row**, so a plan demanding the active subtask refuses exactly the
+    run it exists for — and its refusal advises marking a finished row `⬜`. The plan must read instead, and read
+    only ST-1 and ST-2.
+    """
+    folder = tmp_path / "tasks"
+    folder.mkdir()
+    ledger = folder / "TASK-700-early.md"
+    ledger.write_text(
+        "# TASK-700 — early finish\n\n## Task\n\nstale cache\n\n## Phase 1 results\n\n"
+        "FAILING TEST: pytest -> 1 failed\n\n## Subtasks\n\n"
+        "| # | Subtask | File | Status |\n|---|---|---|---|\n"
+        "| ST-1 | route the read | [`ST-1.md`](TASK-700/ST-1.md) | ✅ done |\n"
+        "| ST-2 | probe the caller | [`ST-2.md`](TASK-700/ST-2.md) | ✅ CONFIRMED |\n"
+        "| ST-3 | split the cache | [`ST-3.md`](TASK-700/ST-3.md) | ⏭ ST-2 closed the task |\n"
+        "| ST-4 | publish | [`ST-4.md`](TASK-700/ST-4.md) | ⏭ ST-2 closed the task |\n\n"
+        "## Report\n\n_Done._\n",
+        encoding="utf-8",
+    )
+    subs = folder / "TASK-700"
+    subs.mkdir()
+    (subs / "ST-1.md").write_text(RECORD.format(subtask="ST-1", title="route", n=1), encoding="utf-8")
+    (subs / "ST-2.md").write_text(RECORD.format(subtask="ST-2", title="probe", n=2), encoding="utf-8")
+    for name in ("ST-3", "ST-4"):
+        (subs / f"{name}.md").write_text(
+            f"# {name} — skipped\n\nNot needed: ST-2 confirmed the cause.\n", encoding="utf-8"
+        )
+
+    result = _cli("read", str(ledger), "phase5")
+    assert result.returncode == 0, result.stderr
+    assert "### F1 —" in result.stdout and "### F2 —" in result.stdout
+    assert "Not needed: ST-2 confirmed" not in result.stdout, "a skipped subtask has no work to read"
+
+    # And `phase4` still refuses it: a working read with no open row has nothing to work on.
+    assert _cli("read", str(ledger), "phase4").returncode == 2
+
+
 def test_phase5_decides_the_same_as_the_whole_text(tmp_path: Path) -> None:
     """The acceptance test: a cheaper read that decides differently is wrong, not cheap."""
     ledger = _ledger(tmp_path, st1="✅ done", st2="🔄 in work")
@@ -194,13 +262,24 @@ def test_phase5_keeps_the_green_run_and_the_regression_order(tmp_path: Path) -> 
 # --- the refusals every plan shares ----------------------------------------
 
 
-def test_every_plan_refuses_an_all_closed_table(tmp_path: Path) -> None:
-    """A finished task is not an empty one, whatever plan is asked for."""
+def test_an_all_closed_table_is_a_refusal_for_the_plans_that_need_a_subtask(tmp_path: Path) -> None:
+    """A finished run is legitimate, and each plan answers it by its own question.
+
+    `phase2` and `phase4` work **on** a subtask, so a table with no open row has nothing for them to work on and
+    they refuse. `phase5` reads what **was done**, which is a property of the content — so it prints, and the
+    case where it must is a run that closed the rest `⏭` when the cause was found early
+    (`test_phase5_reads_a_run_that_finished_on_an_early_subtask`).
+    """
     ledger = _ledger(tmp_path, st1="✅ done", st2="✅ done")
-    for plan in ("phase2", "phase4", "phase5"):
+    for plan in ("phase2", "phase4"):
         result = _cli("read", str(ledger), plan)
         assert result.returncode == 2, f"{plan} printed a read of a finished task"
         assert result.stdout == "", f"{plan} printed a partial read beside its refusal"
+    finished = _cli("read", str(ledger), "phase5")
+    assert finished.returncode == 0, (
+        "phase5 refused a finished run: it reads what was done, and a finished run is exactly that"
+    )
+    assert "### F1 —" in finished.stdout and "### F2 —" in finished.stdout
 
 
 def test_every_plan_refuses_two_in_work_rows(tmp_path: Path) -> None:

@@ -354,3 +354,58 @@ def test_cli_returns_zero_on_a_clean_file(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0
+
+
+# --- a counter reset needs more than the words (TASK-090 CR-24) ----------------
+#
+# `Counter reset:` authorised itself by its own wording: the pattern was
+# `Counter reset: A -> 0 (by operator([^)]*))`, so `(by operator)` with nothing after it, or a ledger
+# quoting the rule as an illustration, was a valid reset. Measured 2026-11-30. The attempt cap is what
+# stops a run from looping; a reset an agent can write is a cap an agent can lift.
+
+
+def test_a_reset_with_no_reason_is_refused(gate) -> None:
+    """The reason is mandatory. `(by operator)` carries none and must not count."""
+    text = "Attempt 1 consumed\nAttempt 2 consumed\nCounter reset: A -> 0 (by operator)\n"
+    with pytest.raises(gate.CounterResetError):
+        gate.count_attempts(text)
+
+
+def test_a_reset_with_a_placeholder_reason_is_refused(gate) -> None:
+    """A reason that is a placeholder names no decision.
+
+    The spec and the skill both print the form with `<reason>` in it, so the placeholder is the exact text
+    a reader copies.
+    """
+    text = "Attempt 1 consumed\nCounter reset: A -> 0 (by operator: <reason>)\n"
+    with pytest.raises(gate.CounterResetError):
+        gate.count_attempts(text)
+
+
+def test_a_ledger_quoting_the_rule_does_not_reset_itself(gate) -> None:
+    """A quoted rule is not an applied rule.
+
+    The form is recognised as a quote when the line names it as one — the phrase sits inside backticks or
+    after `the form is`. The point is the **count**: quoting the rule must not void an attempt that was
+    already paid, which is what happened before.
+
+    Note what this does not claim: an operator writing `new baseline` and a record quoting that text produce
+    the same characters, so the gate cannot tell them apart by content. It distinguishes them by whether the
+    line presents itself as an example, which is the only signal the text carries.
+    """
+    quoted = (
+        "Attempt 1 consumed\n"
+        "ФАКТ (логи): the operator form is `Counter reset: A -> 0 (by operator: new baseline)`\n"
+    )
+    # The attempt still counts: the quote reset nothing.
+    assert gate.count_attempts(quoted) == 1
+    assert gate.counter_problems(quoted) == []
+
+
+def test_an_operator_reset_with_a_real_reason_still_works(gate) -> None:
+    """The legal path stays one edit away, or the refusal is a lockout."""
+    text = (
+        "Attempt 1 consumed\nAttempt 2 consumed\n"
+        "Counter reset: A -> 0 (by operator: the cap was hit on a broken fixture, 2026-11-30)\n"
+    )
+    assert gate.count_attempts(text) == 0

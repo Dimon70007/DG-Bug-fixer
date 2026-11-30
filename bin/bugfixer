@@ -143,6 +143,23 @@ def _doctor(project: Path) -> int:
         for problem in state.problems:
             print(f"  - {problem}", file=sys.stderr)
         return EXIT_REFUSED
+    # **The same answer the gate gives.** Both were computed here already — `readiness` distinguishes
+    # `UNVERIFIED` and records `ledger_problem` — and `doctor` returned 0 anyway, so the installed rule
+    # ("exit 0 means work") told the agent it could work while the gate refused every call
+    # (TASK-090 CR-34/CR-35). A check that disagrees with the thing it checks is worse than none.
+    if state.state == readiness.UNVERIFIED:
+        print(f"{state.contract}: not verified yet", file=sys.stderr)
+        print(f"  {readiness.message(state)}", file=sys.stderr)
+        return EXIT_REFUSED
+    if state.ledger is None:
+        print(f"{state.contract}: no ledger to point at", file=sys.stderr)
+        print(
+            f"  {state.ledger_problem or 'the `Task/bug file:` pattern matches no file'}. The gate "
+            "refuses every write until a ledger exists, so a run cannot start: create the task file "
+            "(the ledger is where the work is recorded).",
+            file=sys.stderr,
+        )
+        return EXIT_REFUSED
 
     print(f"{state.contract}: ok")
     print(f"  ledger pattern : {state.ledger_pattern}")

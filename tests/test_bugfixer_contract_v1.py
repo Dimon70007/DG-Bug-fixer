@@ -30,6 +30,7 @@ import pytest
 _SKILL = jrnl.SKILL_DIR
 _CONTRACT_LIB = _SKILL / "lib" / "bugfixer" / "contract.py"
 _CLI = _SKILL / "bin" / "bugfixer"
+_HOOKS = jrnl.HOOKS
 _TEMPLATE_DOC = _SKILL / "references" / "project-contract.md"
 
 
@@ -214,9 +215,17 @@ def test_raw_dumps_absence_is_a_warning_not_a_failure(contract) -> None:
 # --- doctor ------------------------------------------------------------------
 
 
-def test_doctor_accepts_a_template_shaped_contract(tmp_path: Path) -> None:
-    """Exit 0, and the output says the contract is usable."""
-    (tmp_path / "bug-fixer.project.md").write_text(_filled_template(), encoding="utf-8")
+def test_doctor_accepts_a_filled_and_verified_contract(tmp_path: Path) -> None:
+    """Exit 0, and the output says the contract is usable.
+
+    The template text this test copies carries `Contract verified by: not yet` — a contract nobody has
+    run the suite against — so filling the placeholders is **not** enough and `doctor` refuses it. That is
+    spec §6 phase 0: "only an exit code of `0` opens the work". An earlier version of this test asserted
+    exit 0 on the unverified text, which is TASK-090 CR-34 with a test defending it.
+    """
+    (tmp_path / "bug-fixer.project.md").write_text(_with_verified("agent 2026-11-30 — suite ran"), encoding="utf-8")
+    (tmp_path / "tasks").mkdir()
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
     result = _run_doctor(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ok" in result.stdout.lower() or "ready" in result.stdout.lower(), result.stdout
@@ -232,12 +241,19 @@ def test_doctor_refuses_a_contract_missing_one_of_the_four_points(tmp_path: Path
     assert "Search" in result.stdout + result.stderr
 
 
-def test_doctor_warns_about_raw_dumps_but_exits_zero(tmp_path: Path) -> None:
-    """An optional field that is absent is a warning; turning it into a failure invents a rule."""
+def test_doctor_warns_about_raw_dumps_but_does_not_fail_on_them(tmp_path: Path) -> None:
+    """An optional field that is absent is a warning; turning it into a failure invents a rule.
+
+    The contract here is verified, so `doctor`'s answer is decided by `Raw dumps:` alone — which is what
+    makes the warning, and not some other refusal, the thing under test.
+    """
     text = "\n".join(
-        line for line in _filled_template().splitlines() if not line.startswith("Raw dumps:")
+        line for line in _with_verified("agent 2026-11-30 — suite ran").splitlines()
+        if not line.startswith("Raw dumps:")
     )
     (tmp_path / "bug-fixer.project.md").write_text(text, encoding="utf-8")
+    (tmp_path / "tasks").mkdir()
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
     result = _run_doctor(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Raw dumps" in result.stdout + result.stderr
@@ -281,7 +297,9 @@ def test_doctor_reports_where_the_gate_would_look(tmp_path: Path) -> None:
     Two readers of one file that disagree is how a contract looks valid and still leaves the
     gate inactive. The output names the resolved ledger so the difference is visible.
     """
-    (tmp_path / "bug-fixer.project.md").write_text(_filled_template(), encoding="utf-8")
+    (tmp_path / "bug-fixer.project.md").write_text(
+        _with_verified("agent 2026-11-30 — suite ran"), encoding="utf-8"
+    )
     tasks = tmp_path / "tasks"
     tasks.mkdir()
     (tasks / "TASK-100.md").write_text("## Task\nfix\n", encoding="utf-8")
@@ -289,3 +307,78 @@ def test_doctor_reports_where_the_gate_would_look(tmp_path: Path) -> None:
     result = _run_doctor(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "TASK-100.md" in result.stdout, "doctor does not report the resolved ledger"
+
+
+# --- doctor and the gate give the same answer (TASK-090 CR-34/35/36) ----------
+#
+# The installed rule tells the agent: run `bugfixer doctor`; a non-zero exit means initialise first.
+# Measured 2026-11-30: `doctor` exited **0** on a contract whose `Contract verified by:` was `not yet`,
+# while the gate refused every tool call on the same directory. The agent was told it could work and was
+# then blocked on each attempt — the class of failure that reads as "the plugin is broken at random".
+
+
+def _with_verified(value: str) -> str:
+    """The filled template with `Contract verified by:` set to ``value``.
+
+    The template block does not carry the line at all — it is written by whoever runs the suite — so the
+    replacement has to **insert** it when it is absent. The first version used `re.sub` alone, matched
+    nothing, and every "verified" fixture was silently unverified.
+    """
+    text = _filled_template()
+    line = f"Contract verified by: {value}"
+    if re.search(r"^Contract verified by:.*$", text, flags=re.MULTILINE):
+        return re.sub(r"^Contract verified by:.*$", line, text, flags=re.MULTILINE)
+    return f"{line}\n\n{text}"
+
+
+def test_doctor_refuses_a_contract_the_gate_would_refuse(tmp_path: Path) -> None:
+    """An unverified contract is not "ok": the gate fails closed on it, so doctor must too."""
+    (tmp_path / "bug-fixer.project.md").write_text(_with_verified("not yet"), encoding="utf-8")
+    result = _run_doctor(tmp_path)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "verified" in (result.stdout + result.stderr).lower()
+
+
+def test_doctor_says_what_to_do_about_an_unverified_contract(tmp_path: Path) -> None:
+    """A refusal without a next step is a wall; the message names the place that explains it."""
+    (tmp_path / "bug-fixer.project.md").write_text(_with_verified("not yet"), encoding="utf-8")
+    result = _run_doctor(tmp_path)
+    combined = (result.stdout + result.stderr).lower()
+    assert "init" in combined or "verify" in combined, result.stdout + result.stderr
+
+
+def test_doctor_refuses_a_contract_with_no_ledger_to_point_at(tmp_path: Path) -> None:
+    """A contract that matches no ledger leaves the gate with nothing to enforce; measured exit 0.
+
+    The contract is verified here on purpose: without that, `doctor` refuses for the unverified line and
+    the ledger check is never reached — the test would pass for the wrong reason, which is the class it is
+    written against.
+    """
+    (tmp_path / "bug-fixer.project.md").write_text(
+        _with_verified("agent 2026-11-30 — suite ran"), encoding="utf-8"
+    )
+    result = _run_doctor(tmp_path)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "ledger" in (result.stdout + result.stderr).lower()
+
+
+def test_doctor_and_the_gate_agree_on_the_verification_line(tmp_path: Path) -> None:
+    """The two answers are compared directly, because agreeing is the property being claimed.
+
+    Both are asked about the same directory: `doctor`'s exit code, and the gate's verdict on a write that
+    phase 1 would otherwise refuse for an unrelated reason. A verified contract must let the gate reach
+    the phase rule, an unverified one must not.
+    """
+    (tmp_path / "bug-fixer.project.md").write_text(_with_verified("not yet"), encoding="utf-8")
+    unverified = _run_doctor(tmp_path)
+    gate = subprocess.run(
+        [sys.executable, str(_HOOKS / "bugfixer_gate.py")],
+        input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": "src/x.py"}}),
+        text=True,
+        capture_output=True,
+        cwd=str(tmp_path),
+        check=False,
+    )
+    assert (unverified.returncode == 0) == (gate.returncode == 0), (
+        f"doctor={unverified.returncode} gate={gate.returncode}\n{unverified.stdout}{gate.stderr}"
+    )

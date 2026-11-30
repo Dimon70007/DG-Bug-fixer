@@ -238,11 +238,29 @@ def hook_verdict(
         return "no-config", f"{config}: {error}"
 
     hooks = body.get("hooks") or {}
-    entries = hooks.get("preToolUse") or []
+    entries: list[dict[str, object]] = []
+    for key in ("preToolUse", "PreToolUse"):
+        found = hooks.get(key) or []
+        if isinstance(found, list):
+            entries = [entry for entry in found if isinstance(entry, dict)]
+        if entries:
+            break
     if not entries:
         return "not-automatable", f"{config.name} has no `preToolUse` hook to run"
 
+    # Two shapes, and the plugin ships both: Cursor puts the command at the top of the entry, Claude Code and
+    # Codex nest it under `hooks: [{…}]` with a `matcher`. Reading only the flat form reported those two as
+    # `not-automatable` however healthy the install (TASK-090 CR-25).
     command = str(entries[0].get("command") or "")
+    timeout = entries[0].get("timeout")
+    if not command:
+        nested = entries[0].get("hooks")
+        if isinstance(nested, list):
+            for candidate in nested:
+                if isinstance(candidate, dict) and candidate.get("command"):
+                    command = str(candidate["command"])
+                    timeout = candidate.get("timeout", timeout)
+                    break
     if not command:
         return "hook-broken", f"{config.name}: the first `preToolUse` entry has no command"
 
@@ -256,16 +274,21 @@ def hook_verdict(
             text=True,
             capture_output=True,
             cwd=str(project),
-            timeout=int(entries[0].get("timeout") or 10) + 5,
+            timeout=int(timeout or 10) + 5,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return "hook-broken", f"{config.name}: the hook could not be run ({error})"
 
-    if result.returncode in {0, 2}:
-        return "hook-ran", (
-            f"{config.name}: the installed hook exited {result.returncode}, which is allow-or-deny — the "
-            "contract the harness reads"
+    # **The verdict depends on the code, not on its membership in `{0, 2}`.** A hook that exits 0 on a payload
+    # the gate's own self-test denies is a hook doing nothing — a stale copy, a `|| true`, a wrapper that
+    # rewrote the code — and calling it `hook-ran` put it in the same cell as a working hook (TASK-090 CR-1).
+    if result.returncode == 2:
+        return "hook-runs", f"{config.name}: the installed hook denied the payload the gate denies (exit 2)"
+    if result.returncode == 0:
+        return "hook-allows-a-deny", (
+            f"{config.name}: the installed hook exited 0 for a payload the gate denies. Either the project "
+            "allows this write (`Phase gate: off`, or a verified contract), or the hook is not the gate."
         )
     return "hook-broken", (
         f"{config.name}: the installed hook exited {result.returncode}, which is neither allow (0) nor deny (2). "

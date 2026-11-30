@@ -183,3 +183,42 @@ def test_the_suite_command_is_still_allowed(gate, tmp_path: Path) -> None:
     ledger.write_text("## Task\nx\n", encoding="utf-8")
     verdict = gate.decide(ledger=ledger, tool="shell", args={"command": "pytest -q 2>/dev/null"})
     assert verdict.allow, verdict.reason
+
+
+# --- a redirect into a quoted filename is still a redirect (TASK-090 CR-12) ---
+#
+# F12/F22 fixed the false *deny*: shell metacharacters inside quotes are text. The correction went too
+# far in one place — `_syntax_only` blanks a quoted span before the redirect scan runs, so the `>` and
+# the path both disappear and a redirect into a quoted filename reads as a read. The blanking must keep
+# quoting **metacharacters** while keeping the redirection **operator** in view.
+
+
+@pytest.mark.parametrize(
+    ("command", "target"),
+    [
+        ('echo x > "src/main.py"', "src/main.py"),
+        ("echo x > 'src/main.py'", "src/main.py"),
+        ('printf "%s" x >> "docs/notes.md"', "docs/notes.md"),
+        ('cat a.txt > "src/nested/app.py"', "src/nested/app.py"),
+    ],
+)
+def test_a_redirect_into_a_quoted_path_is_a_write(gate, command: str, target: str) -> None:
+    """Both spellings of quoting, and the append form: the operator survives the blanking."""
+    is_write, detail = gate._is_write_attempt("shell", {"command": command})
+    assert is_write is True, f"{command!r} was classified as a read"
+    assert target in detail, f"{command!r}: the target was lost, detail={detail!r}"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'grep -rn "a|mkdir" logs/',
+        'grep -rn "a > b" docs/',
+        'echo "done"',
+        'echo "a && rm -rf x"',
+    ],
+)
+def test_a_quoted_metacharacter_is_still_text(gate, command: str) -> None:
+    """The F12/F22 correction must survive: a `>` inside quotes is a character, not an operator."""
+    is_write, _detail = gate._is_write_attempt("shell", {"command": command})
+    assert is_write is False, f"{command!r} was classified as a write"

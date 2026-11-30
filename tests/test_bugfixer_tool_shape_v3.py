@@ -184,3 +184,57 @@ def test_a_named_write_tool_that_names_a_path_is_a_write(gate, project: Path) ->
     verdict = gate.decide(ledger=project, tool="delete", args={"path": "src/written.py"})
     assert not verdict.allow
     assert verdict.verdict_of == "phase-ban", verdict.reason
+
+
+# --- invariant 52: the payload decides, in every direction -------------------
+#
+# Three bypasses measured 2026-11-30 (TASK-090 CR-11, CR-16, CR-17): a name was consulted *before*
+# the shape, so a write could be hidden behind a name the gate trusts. The invariant the module
+# already states — "the harnesses disagree on names and agree on shape, so the shape is what the gate
+# can rely on" — was true only for unknown names.
+
+
+@pytest.mark.parametrize(
+    ("name", "payload"),
+    [
+        # CR-11: every MCP tool used to be a read before its payload was looked at.
+        ("mcp__filesystem__write_file", {"path": "src/written.py", "content": "x = 2\n"}),
+        ("mcp:filesystem__write_file", {"path": "src/written.py", "content": "x = 2\n"}),
+        ("mcp__filesystem__edit_file", {"path": "src/written.py", "new_string": "x = 2\n"}),
+        # CR-17: a safe name with a write payload.
+        ("list", {"path": "src/written.py", "content": "x = 2\n"}),
+        ("find", {"path": "src/written.py", "content": "x = 2\n"}),
+        ("task", {"path": "src/written.py", "content": "x = 2\n"}),
+        ("subagent", {"path": "src/written.py", "content": "x = 2\n"}),
+        # CR-16: a proxy-style `name` field must not reclassify a payload that carries content.
+        ("mytool", {"name": "read", "path": "src/written.py", "content": "x = 2\n"}),
+    ],
+)
+def test_a_write_payload_is_a_write_whatever_the_tool_is_called(
+    gate, project: Path, name: str, payload: dict
+) -> None:
+    """A place plus content is a write, before any name is consulted.
+
+    Each entry is a refuted way of writing production code in phase 1 while the gate answered allow.
+    """
+    verdict = gate.decide(ledger=project, tool=name, args=payload)
+    assert not verdict.allow, f"{name} was allowed: {verdict.reason}"
+    assert verdict.verdict_of == "phase-ban", f"{name}: {verdict.reason}"
+
+
+def test_a_shell_payload_is_a_write_whatever_the_tool_is_called(gate, project: Path) -> None:
+    """The same rule for a command: `exec`-shaped content is not exempt because the name is safe."""
+    verdict = gate.decide(
+        ledger=project, tool="list", args={"command": "echo x > src/written.py"}
+    )
+    assert not verdict.allow, verdict.reason
+
+
+def test_a_read_payload_under_a_write_name_is_still_a_read(gate, project: Path) -> None:
+    """The converse must not break: `read_file` carrying content is the only case where the name wins.
+
+    A name that says write with a path and no content is the `delete` case — decided by the name,
+    as its own test above requires. This one holds the boundary between them.
+    """
+    verdict = gate.decide(ledger=project, tool="grep", args={"path": "src/a.py", "pattern": "x"})
+    assert verdict.allow, verdict.reason

@@ -386,10 +386,16 @@ def test_generated_contract_states_it_is_unverified(tmp_path: Path, empty_home: 
     assert "Contract version:" in text
 
 
-def test_doctor_warns_that_an_unverified_contract_has_not_been_checked(
+def test_doctor_refuses_a_contract_that_was_never_verified(
     tmp_path: Path, empty_home: Path
 ) -> None:
-    """Exit 0 because the file is well-formed, a warning because nothing was confirmed."""
+    """Exit 2, because the gate refuses the same file.
+
+    This test used to require **exit 0** with a warning — "the file is well-formed, nothing was confirmed" —
+    and the test immediately below it required the gate to exit 2 on that same contract. Two adjacent tests
+    disagreeing is TASK-090 CR-34 written down: `doctor` said the project was ready and the gate refused
+    every call. The installed rule reads `doctor`'s exit code, so the warning reached nobody.
+    """
     (tmp_path / "pyproject.toml").write_text("[tool.pytest]\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tasks").mkdir()
@@ -397,9 +403,9 @@ def test_doctor_warns_that_an_unverified_contract_has_not_been_checked(
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
 
     result = _run_cli("doctor", "--project", str(tmp_path), home=empty_home)
-    assert result.returncode == 0, result.stdout + result.stderr
-    combined = result.stdout + result.stderr
-    assert "not been verified" in combined.lower() or "unverified" in combined.lower(), combined
+    assert result.returncode == 2, result.stdout + result.stderr
+    combined = (result.stdout + result.stderr).lower()
+    assert "verified" in combined, combined
 
 
 def test_gate_refuses_work_until_the_contract_is_verified(

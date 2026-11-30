@@ -631,3 +631,86 @@ def test_a_regression_before_the_green_run_does_not_block(gate, project: Path) -
     )
     assert verdict.allow, verdict.reason
 
+
+
+# --- a path is judged by where it lands (TASK-090 ST-3: CR-13/14/15/19/51) ------
+#
+# Five spellings of the same escape, each measured 2026-11-30. They are one sub-task because they are
+# one question — "is this target inside the tree the rule is about?" — answered in five places that
+# each used a different, incomplete test.
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "src/logs/engine.py",
+        "src/tests/engine.py",
+        "../outside-a/tests/engine.py",
+    ],
+)
+def test_production_code_is_not_exempt_because_of_a_directory_name(
+    gate, project: Path, target: str
+) -> None:
+    """`logs`, `tests/` and `src` are names, not permissions.
+
+    CR-13: `_is_raw_dump_write` treated any path with a `logs` component as a dump. CR-14: test paths
+    were matched by substring, so `../outside-a/tests/x.py` counted as "under tests". Both are the same
+    defect — the check asked what the path is *called*, never where it is.
+
+    A top-level `logs/` stays writable in every phase by §5.5, and its own subdirectories with it — the
+    first version of this test listed `logs/src/engine.py` and was wrong, because that path really is
+    inside the output tree the rule protects.
+
+    The **reason** may differ and both are correct: a path that leaves the project is refused as
+    `outside-project` before the phase rule is reached, one that stays inside as `phase-ban`. What the
+    test holds is that neither is allowed.
+    """
+    verdict = gate.decide(ledger=project, tool="write", args={"file_path": target, "content": "x\n"})
+    assert not verdict.allow, f"{target} was allowed: {verdict.reason}"
+    assert verdict.verdict_of in {"phase-ban", "outside-project"}, (
+        f"{target}: refused for {verdict.verdict_of!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        ".cursor/rules/../../src/engine.py",
+        "docs/../../../outside-a/engine.py",
+    ],
+)
+def test_a_path_that_climbs_out_is_outside(gate, project: Path, target: str) -> None:
+    """CR-15: a marker is matched on the raw components, so `..` after the marker kept the exemption."""
+    verdict = gate.decide(ledger=project, tool="write", args={"file_path": target, "content": "x\n"})
+    assert not verdict.allow, f"{target} was allowed: {verdict.reason}"
+
+
+def test_a_relative_target_that_climbs_out_is_outside_the_project(
+    gate, project: Path
+) -> None:
+    """CR-51: `_outside_project_targets` skipped every relative target as "inside by definition"."""
+    outside = gate._outside_project_targets("../outside-a/x.py", project, "write")
+    assert outside == ["../outside-a/x.py"], outside
+
+
+def test_a_destination_key_is_a_target(gate, project: Path) -> None:
+    """CR-19: `destination` is an accepted place key, but the target reader never read it."""
+    assert gate._target_path({"destination": "src/engine.py"}) == "src/engine.py"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "logs/dumps/run.log",
+        "docs/report.md",
+        "tasks/written-TASK-2.md",
+    ],
+)
+def test_the_real_exemptions_still_hold(gate, project: Path, target: str) -> None:
+    """The four corrections must not close the doors they were protecting.
+
+    A dump under the contract's directory, prose and data, and a write to the ledger: each is writable
+    in every phase by §5.5 and invariant 31, and a fix that tightened the path rules could take them.
+    """
+    verdict = gate.decide(ledger=project, tool="write", args={"file_path": target, "content": "x\n"})
+    assert verdict.allow, f"{target} was refused: {verdict.reason}"

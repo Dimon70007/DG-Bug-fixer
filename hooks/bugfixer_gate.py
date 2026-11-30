@@ -94,8 +94,17 @@ _ATTEMPT_RE: Final[re.Pattern[str]] = re.compile(_PREFIX + r"Attempt\s+(\d+)\s+c
 _RECHECK_RE: Final[re.Pattern[str]] = re.compile(_PREFIX + r"Recheck\s+(H\d+)\s+#(\d+)\b", re.MULTILINE)
 
 #: Counter reset. Only the operator may write it, and the reason is mandatory.
+#:
+#: The reason has to be a **reason**, not the wrapper: `(by operator)` alone, a `<reason>` placeholder, or a
+#: ledger quoting the rule as an illustration all used to authorise a reset, because the pattern accepted
+#: anything between the parentheses — including nothing (TASK-090 CR-24, measured 2026-11-30). The attempt
+#: cap is what stops a run from looping, so a reset an agent can write is a cap an agent can lift.
+#:
+#: What the reason must be: at least twelve characters after the separator, none of them `<` or `>`. That is
+#: a length, not a signature — the gate cannot tell who typed a line. What it does reject is every form a
+#: reader copies from the documentation, which is the way a rule gets satisfied by its own description.
 _COUNTER_RESET_RE: Final[re.Pattern[str]] = re.compile(
-    _PREFIX + r"Counter reset:\s*A\s*->\s*0\s*\(by operator([^)]*)\)", re.MULTILINE
+    _PREFIX + r"Counter reset:\s*A\s*->\s*0\s*\(by operator:[ \t]*[^)<>]{12,}\)", re.MULTILINE
 )
 
 #: Any counter-reset line, to catch a reset that failed the strict form above.
@@ -255,7 +264,6 @@ _HEREDOC_EXECUTORS: Final[frozenset[str]] = frozenset(
 
 def _syntax_only(command: str) -> str:
     """The command with quoted spans blanked out.
-
     Shell metacharacters inside quotes are text, not syntax: `grep "a|mkdir"` searches for
     five characters, it does not pipe into `mkdir`. Scanning the raw string classified that
     as a production write — measured at 96 false refusals in 3312 real commands (2.9%), all
@@ -269,6 +277,76 @@ def _syntax_only(command: str) -> str:
         preserved, so callers can still slice the original by a match position.
     """
     return _QUOTED_SPAN_RE.sub(lambda match: " " * len(match.group(0)), command)
+
+
+def _redirect_destinations(command: str) -> list[str]:
+    """Paths this command line redirects into, quoted or not.
+
+    A redirection operator is syntax wherever it stands, but the word after it is an ordinary shell
+    word and may be quoted: `echo x > "src/main.py"` and `echo x > src/main.py` are the same write.
+    :func:`_syntax_only` alone cannot see the first, because it blanks the quoted span and leaves the
+    operator with nothing to match — measured 2026-11-30 (TASK-090 CR-12), a production write classified
+    as a read in phase 1.
+
+    The one case that must **not** count is an operator inside quotes, `grep "a > b" file`: that `>` is a
+    character the search looks for, not a redirection. Each operator is therefore kept only when the
+    quote state at its index is `None`, which is what :func:`_quote_states` reports.
+
+    Args:
+        command: Raw command line.
+
+    Returns:
+        The text of every redirected-to word, in order. Empty when the command redirects nowhere.
+    """
+    states = _quote_states(command)
+    found: list[str] = []
+    for match in re.finditer(r">>?", command):
+        index = match.start()
+        if index >= len(states) or states[index] is not None:
+            # Inside a quoted span: a character, not an operator.
+            continue
+        tail = command[match.end() :]
+        word = _QUOTED_SPAN_RE.match(tail.lstrip()) or re.match(r"([^&|\s;]+)", tail.lstrip())
+        if word is None:
+            continue
+        text = word.group(1) if word.lastindex and word.lastindex >= 1 else ""
+        candidate = text or word.group(0)
+        if re.match(rf"(?:{_DISCARD_TARGET_RE})", candidate):
+            # `2>/dev/null` is how every command silences itself; it is not a file the ban is about.
+            continue
+        found.append(candidate.strip("\"'"))
+    return found
+
+
+def _quote_states(command: str) -> list[str | None]:
+    """The quote context of every character: ``None``, ``'"'`` or ``"'"``.
+
+    A single pass, so a `>` at index *n* can be judged by the state at *n* alone. Escapes inside double
+    quotes are honoured, matching :data:`_QUOTED_SPAN_RE`.
+
+    Args:
+        command: Raw command line.
+
+    Returns:
+        One entry per character; ``None`` when the character is outside any quoted span.
+    """
+    states: list[str | None] = []
+    quote: str | None = None
+    escaped = False
+    for character in command:
+        if quote is None:
+            if character in {'"', "'"}:
+                quote = character
+            states.append(None)
+            continue
+        if escaped:
+            escaped = False
+        elif character == "\\" and quote == '"':
+            escaped = True
+        elif character == quote:
+            quote = None
+        states.append(character)
+    return states
 
 
 def _executed_quoted_spans(command: str) -> list[str]:
@@ -663,6 +741,13 @@ def _is_write_command(command: str) -> bool:
         ``True`` when the command writes.
     """
     if _WRITE_COMMAND_RE.search(_syntax_only(command)):
+        return True
+    # A redirection whose **destination is quoted** used to be invisible: `_syntax_only` blanks the
+    # quoted span, so `echo x > "src/main.py"` lost both the target and the operand the pattern needs
+    # after `>` — a write classified as a read (TASK-090 CR-12). The operator itself is syntax
+    # wherever it stands, so it is looked for in the raw command; a `>` *inside* quotes stays text,
+    # which is the check below. `_redirect_destinations` does that split once, in one place.
+    if _redirect_destinations(command):
         return True
     # F29: a package manager invoked with a mutating verb writes `pyproject.toml` or a lockfile.
     # Checked per segment, because `cd x && poetry add y` is one command line and only the second
@@ -1124,7 +1209,7 @@ def _target_path(args: dict[str, Any]) -> str:
     Returns:
         Path as written by the agent, or an empty string.
     """
-    for key in ("file_path", "filePath", "path", "target_file", "notebook_path"):
+    for key in ("file_path", "filePath", "path", "target_file", "notebook_path", "destination", "file"):
         value = args.get(key)
         if isinstance(value, str) and value:
             return value
@@ -1229,15 +1314,18 @@ def _unwrap_proxy(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]
             break
     if not inner_name:
         return None
+    # Invariant 52: a nested call **names an inner tool and carries its arguments**. A payload with a
+    # `name` field and no arguments container is not a proxy — it is a tool that happens to have a
+    # field called `name`, and reclassifying it by that field let a write hide behind `name: "read"`
+    # (TASK-090 CR-16). The shape decides when the payload describes its own action.
+    if not any(key in args for key in _PROXY_ARGS_KEYS):
+        return None
     inner_args: dict[str, Any] = {}
     for key in _PROXY_ARGS_KEYS:
         value = args.get(key)
         if isinstance(value, dict):
             inner_args = value
             break
-    if not inner_args and not any(key in args for key in _PROXY_ARGS_KEYS):
-        # A name with no arguments is a proxy to a tool that takes none; classify the inner name.
-        inner_args = {}
     return inner_name, inner_args
 
 
@@ -1346,10 +1434,12 @@ def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
                 f"(keys seen: {sorted(args)})"
             )
         return _is_write_command(command), command
-    if tool in _WRITE_TOOLS:
-        return True, _target_path(args)
-    if tool in _SAFE_TOOLS or tool.startswith(_MCP_PREFIXES):
-        return False, ""
+    # Invariant 52, in its own order: **(1)** a nested call, **(4)** a place decided by the name,
+    # **(3)** a place with content, then the safe/MCP names. The shape test for `command`/`write` used
+    # to come after the name tests, so a write could hide behind a name the gate trusts — measured
+    # 2026-11-30 (TASK-090 CR-11/17): `mcp__filesystem__write_file` and a tool called `list` both wrote
+    # production code in phase 1 and were allowed. A name is a hint about a payload that says nothing;
+    # it is never evidence against a payload that says "write this here".
     inner = _unwrap_proxy(tool, args)
     if inner is not None:
         return _is_write_attempt(inner[0], inner[1])
@@ -1359,6 +1449,10 @@ def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
         return _is_write_command(command), command
     if shape == "write":
         return True, _target_path(args)
+    if tool in _WRITE_TOOLS:
+        return True, _target_path(args)
+    if tool in _SAFE_TOOLS or tool.startswith(_MCP_PREFIXES):
+        return False, ""
     if shape == "read":
         return False, ""
     if shape == "place":
@@ -1984,8 +2078,16 @@ def count_attempts(text: str | LedgerTexts) -> int:
             A reset the operator did not authorize would make the cap decorative.
     """
     joined = _joined(text)
-    resets = list(_COUNTER_RESET_ANY_RE.finditer(joined))
-    authorized = list(_COUNTER_RESET_RE.finditer(joined))
+    # A reset **quoted** is not a reset applied: the line says it is an example (`the form is …`, or the
+    # phrase sits inside backticks). Without this, writing a finding about the rule voided the counter as a
+    # side effect of being written down (TASK-090 CR-24) — the documentation of a rule satisfying the rule.
+    def _quoted(match: re.Match[str]) -> bool:
+        start = joined.rfind("\n", 0, match.start()) + 1
+        line = joined[start : match.end()]
+        return "`" in line or "the form is" in line.lower()
+
+    resets = [match for match in _COUNTER_RESET_ANY_RE.finditer(joined) if not _quoted(match)]
+    authorized = [match for match in _COUNTER_RESET_RE.finditer(joined) if not _quoted(match)]
     if len(resets) != len(authorized):
         raise CounterResetError(
             "a `Counter reset:` line is missing its authorization. Only the operator may "
@@ -2668,12 +2770,21 @@ def scan_records(text: str) -> list[str]:
     """
     problems: list[str] = []
     for record in parse_records(text):
-        for finding in secrets.scan(record.body):
-            problems.append(
-                f"secret in `{record.id}` at {secrets.describe(finding)}. Remove it: report "
-                "only whether the secret is configured (`api_key: configured`). Its value, "
-                "length, hash and prefix all help to recover it and are refused too (§10)."
-            )
+        # Scanned line by line, not as one body: `Finding.start` and `.end` are offsets **inside the line**
+        # the match came from, and `_is_path_finding` slices the text it is given with them. Handing it the
+        # whole block made the slice land somewhere else, so the hex exemption never fired.
+        for line in record.body.splitlines():
+            for finding in secrets.scan(line):
+                # The same exemption the journal applies: a hex digest and an ordinary path are not
+                # base64 blobs, and a refuted probe has to be able to name the commit it reverted
+                # (TASK-090 CR-30). Only the `base64` rule is exempt; a prefixed token never is.
+                if _is_path_finding(finding, line):
+                    continue
+                problems.append(
+                    f"secret in `{record.id}` at {secrets.describe(finding)}. Remove it: report "
+                    "only whether the secret is configured (`api_key: configured`). Its value, "
+                    "length, hash and prefix all help to recover it and are refused too (§10)."
+                )
     return problems
 
 
@@ -3268,6 +3379,11 @@ def _is_path_finding(finding: secrets.Finding, line: str) -> bool:
     if finding.rule != "base64":
         return False
     run = line[finding.start : finding.end]
+    # A hex digest is not base64: it has **no** character outside `0-9a-f`, while a base64 run of 40+
+    # characters almost always does. A commit hash in a record is a fact a refuted probe must be able to
+    # write down, and refusing it made the honest record impossible (TASK-090 CR-30).
+    if all(character in "0123456789abcdefABCDEF" for character in run):
+        return True
     if "/" not in run:
         return False
     # A path has no `=` except possibly inside a filename; base64 padding is only at the end.
@@ -3803,6 +3919,24 @@ def _secret_findings_for_write(
                 for finding in secrets.scan(prospective):
                     refusals.append(describe(addressed.name, finding))
 
+    # A secret written **through a shell command** was scanned by nothing: the branches above read the
+    # body of a write payload and the files on disk, and a `printf … >> ledger` is neither (TASK-090 CR-21).
+    # Only the command **text** is scanned, and only when the command addresses one of the run's own
+    # records. Scanning every command would refuse reading a file that holds a credential, which the
+    # operator explicitly allowed (2026-11-28 15:02: "the goal is to forbid writing secrets, not to forbid
+    # access to files that hold them").
+    if tool in _SHELL_TOOLS and not refusals:
+        command = _shell_command(args) or ""
+        for destination in _shell_write_destinations(command):
+            resolved = Path(destination.strip().strip("\"'`")).expanduser()
+            if not resolved.is_absolute():
+                resolved = _project_of(ledger) / resolved
+            if not _is_record_file(resolved, ledger) and _normalized(resolved) != _normalized(ledger):
+                continue
+            for finding in secrets.scan(command):
+                refusals.append(describe(resolved.name, finding))
+            break
+
     return refusals, notes
 
 
@@ -4183,6 +4317,9 @@ def _is_plugin_file(path: str, root: Path, *, dev_plugin: bool = False) -> bool:
     candidate = Path(path.strip().strip("\"'`")).expanduser()
     if not candidate.is_absolute():
         candidate = root / candidate
+    # Resolved **before** the marker test: `.cursor/rules/../../src/main.py` matches the wiring marker
+    # on its raw components while landing in production code (TASK-090 CR-15).
+    candidate = _normalized(candidate)
     if candidate.name in PLUGIN_FILES:
         return True
     parts = candidate.parts
@@ -4242,16 +4379,21 @@ def _is_raw_dump_write(detail: str, ledger: Path, tool: str) -> bool:
     if not targets:
         return False
     dumps = _raw_dump_paths(ledger)
+    root = _project_of(ledger)
     for target in targets:
         cleaned = target.strip().strip("\"'`")
-        parts = Path(cleaned).parts
-        if "logs" in parts or _BACKUP_DIRECTORY in parts:
-            continue
         candidate = Path(cleaned)
         if not candidate.is_absolute():
-            candidate = _project_of(ledger) / candidate
+            candidate = root / candidate
         resolved = _normalized(candidate)
-        if any(resolved == dump or dump in resolved.parents for dump in dumps):
+        # The exemption is a **place**, not a word. `logs` used to be matched as any path component —
+        # `src/logs/engine.py` was written in phase 1 because the directory was called logs (TASK-090
+        # CR-13). What §5.5 protects is the project's own output trees: a top-level `logs/` or
+        # `backups/`, or the directory the contract names in `Raw dumps:` — whichever contains the target.
+        if any(
+            resolved == tree or tree in resolved.parents
+            for tree in (root / "logs", root / _BACKUP_DIRECTORY, *dumps)
+        ):
             continue
         return False
     return True
@@ -4666,9 +4808,34 @@ def _is_code_write(detail: str, ledger: Path, tool: str, *, dev_plugin: bool = F
         # command line is not a path, so a marker search over the whole string never matched.
         if _is_plugin_file(target, root, dev_plugin=dev_plugin):
             continue
-        if any(normalized.startswith(prefix) or f"/{prefix}" in normalized for prefix in tests):
+        # Invariant 52's lesson applied to paths: the target is compared **where it lands**. A substring
+        # match (`f"/{prefix}" in normalized`) made `../outside-a/tests/x.py` look like a test, and the
+        # raw-component match in `_is_plugin_file` let `.cursor/rules/../../src/x.py` keep a marker's
+        # exemption (TASK-090 CR-14/CR-15). Both are resolved once, here.
+        landed = _normalized(
+            Path(normalized) if Path(normalized).is_absolute() else root / normalized
+        )
+        if _under_a_test_path(landed, tests, root):
             continue
         return True
+    return False
+
+
+def _under_a_test_path(landed: Path, prefixes: list[str], root: Path) -> bool:
+    """Whether a resolved target really sits under one of the contract's test prefixes.
+
+    Args:
+        landed: Resolved target path.
+        prefixes: The contract's ``Test paths:`` entries, as written.
+        root: Project directory the prefixes are relative to.
+
+    Returns:
+        ``True`` when the target is inside one of those directories.
+    """
+    for prefix in prefixes:
+        directory = _normalized(Path(prefix) if Path(prefix).is_absolute() else root / prefix)
+        if landed == directory or directory in landed.parents:
+            return True
     return False
 
 
@@ -4695,10 +4862,12 @@ def _outside_project_targets(detail: str, ledger: Path, tool: str) -> list[str]:
     for target in targets:
         # A target taken from a command line may carry the shell's quoting; the path is inside.
         cleaned = target.strip().strip("\"'`")
-        # A relative target is relative to the project, which is inside by definition.
         candidate = Path(cleaned).expanduser()
         if not candidate.is_absolute():
-            continue
+            # Relative **to the project**, and then resolved rather than trusted: `../outside/x` is
+            # relative and outside. Skipping every relative target on the reasoning that it is "inside
+            # by definition" made the boundary a spelling rule — measured 2026-11-30 (TASK-090 CR-51).
+            candidate = root / candidate
         resolved = _normalized(candidate)
         if resolved == root or root in resolved.parents:
             continue
@@ -4955,11 +5124,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         event = _read_event()
+        # Decoded **inside** this handler: `_tool_input` raises `UnreadablePayloadError` for a payload
+        # whose arguments are a string that is not JSON, or that parses to a non-object — and it used to
+        # sit outside the `try`, so that shape printed a traceback and exited 1 with no verdict at all
+        # (TASK-090 CR-20). `run-gate.sh` says any code other than 2 fails open.
+        tool = _tool_name(event)
+        tool_args = _tool_input(event)
     except UnreadablePayloadError as exc:
         _fail_closed(f"cannot read the hook payload: {exc}")
-
-    tool = _tool_name(event)
-    tool_args = _tool_input(event)
 
     try:
         ledger = _resolve_ledger(event, args.ledger)

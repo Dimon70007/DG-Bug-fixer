@@ -266,13 +266,19 @@ def task_directory(ledger: Path) -> Path:
     whole file stem: the stem put the scan in a directory that does not exist, and the gate then
     reported a clean task while three sub-files sat unread.
 
+    **A dotted number is part of the number.** `TASK-090.1-split.md` and `TASK-090-other.md` are different
+    runs, and this repository uses dotted ids (`tasks/TASK-079.1-…`). The pattern used to stop at the first
+    non-digit, so the reader looked in `TASK-090/` while `ledger.task_directory` — the writer — created
+    `TASK-090.1/`. The writer is the one that makes the directory, so the reader follows it (TASK-090
+    CR-43); `probes/cr43_dotted_directory.py` compares the two.
+
     Args:
         ledger: Ledger file.
 
     Returns:
         The directory; it may not exist.
     """
-    match = re.match(r"(TASK-\d+)", ledger.stem)
+    match = re.match(r"(TASK-\d+(?:\.\d+)*)", ledger.stem)
     return ledger.parent / (match.group(1) if match else ledger.stem)
 
 

@@ -30,6 +30,10 @@ REPORT_FILE: Final[str] = "logs/coverage.json"
 #: uncovered for having a shell wrapper in it. The distinction matters in both directions:
 #: `bin/bugfixer` has no suffix and no record until `source` names it, and that absence is a real
 #: miss; `hooks/run-gate.sh` can never have a record, and that absence is not a failure.
+#: A file coverage.py can report. The suffix is not the only signal: `bin/bugfixer` has no `.py`
+#: extension, is listed in `[tool.coverage.run] include`, is measured, and was silently dropped from
+#: the denominator as "not a Python file" (measured 2026-11-30 — 17 changed lines in the one file every
+#: verb passes through). A file coverage.py **does** report is a Python file whatever it is called.
 MEASURABLE_SUFFIXES: Final[tuple[str, ...]] = (".py", ".pyi")
 
 
@@ -117,10 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     for name, lines in changed.items():
         hit = executed.get(name)
         live = executable.get(name)
-        if (hit is None or live is None) and not name.endswith(MEASURABLE_SUFFIXES):
+        if (hit is None or live is None) and not name.endswith(MEASURABLE_SUFFIXES) and hit is None:
             # Not a miss: `coverage.py` never reports a shell script, so the file has no record by
             # construction. Named rather than dropped, because a silently shrinking denominator is
-            # how a number stops meaning what it says.
+            # how a number stops meaning what it says. A file coverage.py **does** report is measured
+            # whatever its name — `bin/bugfixer` has no suffix and is in `include`.
             skipped.append(f"  {name}: cannot measure (not a Python file; {len(lines)} changed lines)")
             continue
         if hit is None or live is None:

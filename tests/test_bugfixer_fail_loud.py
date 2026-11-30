@@ -26,6 +26,9 @@ from pathlib import Path
 import bugfixer_helpers as jrnl
 import pytest
 
+import bugfixer_helpers as helpers
+from typing import Final
+
 _GATE = jrnl.HOOKS / "bugfixer_gate.py"
 
 
@@ -274,3 +277,99 @@ def test_a_refusal_always_carries_a_recommendation(gate, tmp_path: Path) -> None
             hint in verdict.reason
             for hint in ("Write", "write", "Run", "Add", "fix", "bugfixer", "STATUS:", "`")
         ), f"{name}: the reason names no next step: {verdict.reason!r}"
+
+
+# --- every payload shape gets a verdict, not a traceback (TASK-090 CR-20) ------
+#
+# `run-gate.sh` says it plainly: exit 2 denies, and any other non-zero code fails open. `main()`
+# handles the exceptions it names, but `_tool_input` raises `UnreadablePayloadError` *outside* the
+# handler that catches it, so a string-valued `tool_input` left the process at exit 1 with no JSON
+# verdict at all. The harness reads a code it does not know, and the call it never judged proceeds.
+
+
+PAYLOAD_SHAPES: Final = [
+    ("tool_input is a string", {"tool_name": "Write", "tool_input": "src/app.py"}),
+    ("tool_input is a number", {"tool_name": "Write", "tool_input": 7}),
+    ("tool_input is JSON but not an object", {"tool_name": "Write", "tool_input": "[1, 2]"}),
+    ("tool_input is malformed JSON", {"tool_name": "Shell", "tool_input": '{"command":'}),
+    ("tool_input is null", {"tool_name": "Write", "tool_input": None}),
+    ("tool_input is a list", {"tool_name": "Write", "tool_input": ["src/app.py"]}),
+    ("tool_name is a dict", {"tool_name": {"name": "Write"}, "tool_input": {}}),
+    ("no tool_name at all", {"tool_input": {"file_path": "src/app.py"}}),
+    ("event is a list", [{"tool_name": "Write"}]),
+]
+
+
+def _stand(tmp_path: Path) -> Path:
+    """A minimal phase-1 project, built here rather than taken from a fixture.
+
+    The parent repository runs this file through a forwarding stub whose namespace carries no pytest
+    fixtures (`conftest.py` lives in the plugin), and a test that needs `project` is an error there — 10
+    of them, measured. A stand this small is cheaper to build than to share.
+
+    Args:
+        tmp_path: Per-test directory.
+
+    Returns:
+        The ledger path.
+    """
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tasks").mkdir()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "bug-fixer.project.md").write_text(
+        "Contract version: 1\nContract verified by: probe 2026-11-30\n\n"
+        "Task/bug file: tasks/TASK-*.md\nTest paths: tests/\nFull suite: pytest\n"
+        "## Search\n\nSearch: none\n## Extra prohibitions\n\n- no sudo\n",
+        encoding="utf-8",
+    )
+    ledger = tmp_path / "tasks" / "TASK-1.md"
+    ledger.write_text("## Task\nfix\n", encoding="utf-8")
+    jrnl.set_phase(ledger, 1)
+    return ledger
+
+
+@pytest.mark.parametrize(("label", "payload"), PAYLOAD_SHAPES)
+def test_every_payload_shape_produces_a_json_verdict(
+    tmp_path: Path, label: str, payload: object
+) -> None:
+    """The gate answers allow or deny on every shape, in the harness's own contract.
+
+    Measured 2026-11-30: a string-valued `tool_input` printed a traceback and exited 1. A gate that
+    crashes is not a gate that refused — the harness sees an unknown code and the call proceeds.
+    """
+    project = _stand(tmp_path)
+    result = subprocess.run(
+        [sys.executable, str(helpers.HOOKS / "bugfixer_gate.py"), "--ledger", str(project)],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        cwd=str(tmp_path),
+        check=False,
+    )
+    assert "Traceback (most recent call last)" not in result.stderr, (
+        f"{label}: the gate crashed.\n{result.stderr}"
+    )
+    assert result.returncode in {0, 2}, f"{label}: exit {result.returncode}, which the harness does not read"
+    body = json.loads(result.stdout)
+    assert body["permission"] in {"allow", "deny"}, f"{label}: {body}"
+    # The verdict and the code must agree, or a harness that reads one and not the other is misled.
+    assert (result.returncode == 0) == (body["permission"] == "allow"), f"{label}: {body}"
+
+
+def test_an_unreadable_payload_is_denied_rather_than_ignored(tmp_path: Path) -> None:
+    """A payload the gate cannot read is a refusal, not an allow (§0)."""
+    project = _stand(tmp_path)
+    result = subprocess.run(
+        [sys.executable, str(helpers.HOOKS / "bugfixer_gate.py"), "--ledger", str(project)],
+        input=json.dumps({"tool_name": "Shell", "tool_input": "not json at all"}),
+        text=True,
+        capture_output=True,
+        cwd=str(tmp_path),
+        check=False,
+    )
+    body = json.loads(result.stdout)
+    assert body["permission"] == "deny"
+    assert "fail" in (body.get("agent_message") or "").lower() or "cannot" in (
+        body.get("agent_message") or ""
+    ).lower(), body

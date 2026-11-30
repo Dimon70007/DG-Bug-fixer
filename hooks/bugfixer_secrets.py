@@ -55,15 +55,19 @@ SECRET_PATTERNS: Final[tuple[tuple[str, str], ...]] = (
     # them is needed to answer "is it configured", which is the only thing that may be reported.
     (
         "derived",
-        r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
-        r"private[_-]?key|client[_-]?secret|authorization)[_-]?"
-        r"(len|length|size|bytes|sha1|sha256|sha512|md5|hash|digest|prefix|suffix)"
+        r"(?i)(?:^|[^A-Za-z0-9])(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
+        r"private[_-]?key|client[_-]?secret|authorization)[A-Za-z0-9_-]*"
+        r"[-_]?(len|length|size|bytes|sha1|sha256|sha512|md5|hash|digest|prefix|suffix)"
         r"\s*[:=]\s*\S+",
     ),
     (
         "assignment",
-        r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
-        r"private[_-]?key|client[_-]?secret|authorization)\b\s*[:=]\s*\S+",
+        # The separator may be an underscore or another word character: `db_password:`, `password_found:`
+        # and `AWS_SECRET_ACCESS_KEY=` are how a real config spells it, and a `\b` cannot sit between two
+        # word characters — it matched none of them (TASK-090 CR-23, measured).
+        r"(?i)(?:^|[^A-Za-z0-9])(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
+        r"private[_-]?key|client[_-]?secret|authorization)[A-Za-z0-9_-]*"
+        r"\s*[:=]\s*\S+",
     ),
     ("base64", r"\b[A-Za-z0-9+/]{40,}={0,2}\b"),
 )
@@ -166,7 +170,17 @@ def _mask_value(text: str) -> str:
     """
     match = re.search(r"[:=]\s*(\S.*)$", text)
     if match is None:
-        return text
+        # No separator to hide behind: the match is a bare token — `sk-…`, `Bearer …`, a base64 blob — and
+        # returning the line unchanged put the whole value into the refusal (§10's one forbidden place).
+        # Measured 2026-11-30 (TASK-090 CR-22). Mask the longest run of non-space characters instead, and
+        # keep its head: the head names the format, which is the part §10 allows.
+        token = re.search(r"\S{8,}", text)
+        if token is None:
+            return text
+        value = token.group(0)
+        if len(value) <= _REDACT_HEAD:
+            return text
+        return text[: token.start()] + value[:_REDACT_HEAD] + "***" + text[token.end() :]
     value = match.group(1).strip()
     if len(value) <= _REDACT_HEAD:
         return text

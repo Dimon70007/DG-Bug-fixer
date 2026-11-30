@@ -30,9 +30,16 @@ from pathlib import Path
 from typing import Final
 
 import bugfixer_helpers as helpers
+import pytest
 
 ROOT: Final[Path] = helpers.SKILL_DIR
 VERIFY: Final[Path] = ROOT / "hooks" / "verify_harnesses.py"
+
+
+@pytest.fixture(scope="module")
+def verifier():
+    """The verifier module under test."""
+    return _load()
 
 
 def _load() -> object:
@@ -125,8 +132,90 @@ def test_the_live_project_hook_can_be_run_and_returns_a_contract_code() -> None:
             "tool_input": {"path": "src/service.py", "content": "x = 1"},
         },
     )
-    assert verdict == "hook-ran", (
+    assert verdict in {"hook-runs", "hook-allows-a-deny"}, (
         f"the installed hook was reported {verdict!r} with {detail!r}. `hook-broken` here would mean the running "
-        "hook is not the one the config names — which it was, before the plugin was reinstalled"
+        "hook is not the one the config names — which it was, before the plugin was reinstalled. "
+        "`hook-allows-a-deny` is a legitimate answer in this repository: its own ledger carries "
+        "`Phase gate: off`, so a source write is allowed and the hook correctly says so."
     )
-    assert "allow-or-deny" in detail
+    assert "allow" in detail.lower() or "denied" in detail.lower()
+
+
+# --- the verifier tells a working hook from a disabled one (TASK-090 CR-1/CR-25) ---
+#
+# `hook_verdict` returned `hook-ran` for **any** exit code in `{0, 2}`, so a hook that allows everything and a
+# hook that denies correctly were the same cell in the operator's matrix. Measured 2026-11-30. It also read
+# only `hooks["preToolUse"]` with a flat `entries[0]["command"]`, while `claude.settings.json` and
+# `codex.hooks.json` use `PreToolUse` with the command nested under `hooks: [{…}]` — both were reported
+# `not-automatable` however healthy the install.
+
+
+def _config(tmp_path: Path, body: dict) -> Path:
+    """Write a harness config to a scratch file.
+
+    Args:
+        tmp_path: Per-test directory.
+        body: The config to write.
+
+    Returns:
+        Its path.
+    """
+    path = tmp_path / "hooks.json"
+    path.write_text(json.dumps(body), encoding="utf-8")
+    return path
+
+
+def _flat(command: str) -> dict:
+    """A Cursor-shaped config: flat entries, a lowercase key."""
+    return {"version": 1, "hooks": {"preToolUse": [{"command": command, "timeout": 5}]}}
+
+
+def _nested(command: str) -> dict:
+    """A Claude Code / Codex shaped config: a capitalised key, the command nested under `hooks`."""
+    return {
+        "hooks": {
+            "PreToolUse": [
+                {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 5}]}
+            ]
+        }
+    }
+
+
+def test_a_hook_that_allows_everything_is_not_reported_as_working(
+    tmp_path: Path, verifier
+) -> None:
+    """Exit 0 on a deny payload is a hook doing nothing, not a hook doing its job."""
+    verdict, detail = verifier.hook_verdict(
+        _config(tmp_path, _flat("exit 0")), project=tmp_path, payload=verifier._DENY_PAYLOAD
+    )
+    assert verdict != "hook-ran", detail
+    assert verdict == "hook-allows-a-deny", verdict
+
+
+def test_a_hook_that_denies_the_payload_is_reported_as_working(
+    tmp_path: Path, verifier
+) -> None:
+    """Exit 2 is the contract the harness reads."""
+    verdict, detail = verifier.hook_verdict(
+        _config(tmp_path, _flat("exit 2")), project=tmp_path, payload=verifier._DENY_PAYLOAD
+    )
+    assert verdict == "hook-runs", detail
+
+
+def test_a_nested_hook_shape_is_read_not_skipped(tmp_path: Path, verifier) -> None:
+    """`claude.settings.json` and `codex.hooks.json` nest the command; the verifier has to find it."""
+    verdict, detail = verifier.hook_verdict(
+        _config(tmp_path, _nested("exit 2")), project=tmp_path, payload=verifier._DENY_PAYLOAD
+    )
+    assert verdict != "not-automatable", detail
+    assert verdict == "hook-runs", detail
+
+
+def test_a_nested_hook_that_allows_is_not_reported_as_working(
+    tmp_path: Path, verifier
+) -> None:
+    """The shape test and the verdict test are independent; both must hold for the nested form too."""
+    verdict, detail = verifier.hook_verdict(
+        _config(tmp_path, _nested("exit 0")), project=tmp_path, payload=verifier._DENY_PAYLOAD
+    )
+    assert verdict == "hook-allows-a-deny", detail

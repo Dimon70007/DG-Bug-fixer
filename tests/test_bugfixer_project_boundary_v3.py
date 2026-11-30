@@ -226,11 +226,20 @@ def test_a_backup_into_a_log_directory_is_not_a_code_edit(
 
 
 def test_an_absolute_path_inside_the_project_is_inside(gate, project: Path) -> None:
-    """An agent may address its own project absolutely; that is not "outside"."""
-    inside = project.parent / "tests" / "test_b.py"
-    verdict = _verdict(gate, project, "write", {"file_path": str(inside)})
-    assert verdict.allow, verdict.reason
+    """An agent may address its own project absolutely; that is not "outside".
 
+    The first version of this test used `<project>/tasks/tests/test_b.py` and passed only because the
+    test-path check matched `/tests/` as a **substring anywhere** in the path — the defect recorded as
+    TASK-090 CR-14. With the check resolved, `tasks/tests/` is not `tests/`, and the write is correctly a
+    code edit. The property this test is named for is the boundary, so it asks the boundary directly, and
+    a separate case holds the allow for a target genuinely under `tests/`.
+    """
+    inside = project.parent / "tests" / "test_b.py"
+    assert gate._outside_project_targets(str(inside), project, "write") == []
+
+    under_tests = project.parents[1] / "tests" / "test_b.py"
+    verdict = _verdict(gate, project, "write", {"file_path": str(under_tests)})
+    assert verdict.allow, verdict.reason
 
 def test_a_shell_redirection_outside_the_project_is_refused(gate, project: Path) -> None:
     """The ban is about the destination, whatever tool carries it."""

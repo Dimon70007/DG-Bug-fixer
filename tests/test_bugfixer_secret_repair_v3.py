@@ -21,6 +21,7 @@ import pytest
 import bugfixer_helpers as helpers
 
 _GATE = helpers.HOOKS / "bugfixer_gate.py"
+_SECRETS = helpers.HOOKS / "bugfixer_secrets.py"
 
 CONTRACT = (
     "Contract version: 1\nContract verified by: agent 2026-01-01 — test\n\n"
@@ -67,6 +68,16 @@ def _load(name: str, path: Path):
 def gate():
     """The gate module under test."""
     return _load("bugfixer_gate_secret_prospective", _GATE)
+
+
+@pytest.fixture()
+def secrets():
+    """The scanner module under test.
+
+    Loaded separately from the gate: the masking rules are the scanner's, and a test that reached them
+    through the gate would be measuring the gate's copy.
+    """
+    return _load("bugfixer_secrets_wordings", _SECRETS)
 
 
 @pytest.fixture()
@@ -288,3 +299,91 @@ def test_the_ledger_itself_is_a_record(gate, project: Path) -> None:
     verdict = _decide(gate, project, "write", {"file_path": str(project), "content": POISONED})
     assert not verdict.allow
     assert verdict.verdict_of == "secret-in-record"
+
+
+# --- a secret is masked where it is, and found where it is written ------------
+#
+# Three defects measured 2026-11-30 (TASK-090 CR-21/22/23). All three share one shape: the scanner looks
+# for a *field* (name, separator, value) and the secret is not in a field.
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "db_password: hunter2plusmore",
+        "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIexample",
+    ],
+)
+def test_a_secret_under_a_prefixed_name_is_still_found(secrets, line: str) -> None:
+    """CR-23: a word boundary cannot match after `_`, so a prefixed name is invisible.
+
+    `db_password` and `AWS_SECRET_ACCESS_KEY` are the shapes a real config uses. The boundary has to allow
+    the separator characters a name is spelled with.
+
+    Two cases were dropped from this list after they passed for the right reason: `password_found:` and
+    `api_key_configured:` are **allowed** by §10 — the name says whether the secret is configured, and the
+    scanner is meant to skip those. Requiring a finding there would have been a test asking for a false
+    positive.
+    """
+    findings = secrets.scan(line)
+    assert findings, f"no finding for {line!r}"
+
+
+def test_a_bare_token_is_masked_rather_than_quoted(secrets) -> None:
+    """CR-22: the masker returns the line **unchanged** when there is no separator.
+
+    The refusal then contains the secret verbatim — the one place §10 says it must never appear, because
+    a refusal is what gets pasted into an issue.
+    """
+    line = "leak " + "sk-" + "a" * 30 + " then password: abcdefghij"
+    findings = secrets.scan(line)
+    assert findings, f"no finding for {line!r}"
+    masked = secrets.mask(line)
+    assert "a" * 30 not in masked, masked
+    assert "***" in masked or "redacted" in masked.lower(), masked
+
+
+def test_the_description_of_a_finding_does_not_quote_the_value(secrets) -> None:
+    """`describe` is what reaches the agent and the journal; it must not carry the value."""
+    line = "leak " + "sk-" + "b" * 30
+    findings = secrets.scan(line)
+    assert findings
+    described = secrets.describe(findings[0])
+    assert "b" * 30 not in described, described
+
+
+def test_a_git_sha_in_a_record_is_not_a_secret(gate, tmp_path: Path) -> None:
+    """CR-30: the base64 rule has no entropy test, so a commit hash inside a record blocks the write.
+
+    Recording a reverted commit hash is what a refuted probe has to say; refusing it makes the honest
+    record impossible.
+    """
+    ledger = tmp_path / "TASK-1.md"
+    ledger.write_text(
+        "### F3 — probe\n\nReverted 4b825dc642cb6eb9a060e54bf8d69288fbee4904 to its previous state.\n",
+        encoding="utf-8",
+    )
+    problems = gate.secret_problems(ledger, ledger.read_text(encoding="utf-8"))
+    assert problems == [], problems
+
+
+def test_a_secret_written_through_a_shell_command_is_found(gate, tmp_path: Path) -> None:
+    """CR-21: the write form is scanned, the shell form is not.
+
+    The scanner reads the body of a `Write` payload and the file on disk. A `printf` appending the same
+    text is judged by nothing, so the one path an agent reaches for when the write tool is inconvenient is
+    the path that is not checked.
+    """
+    ledger = tmp_path / "tasks" / "TASK-1.md"
+    ledger.parent.mkdir()
+    ledger.write_text("### F1 — probe\n\nok\n", encoding="utf-8")
+    (tmp_path / "bug-fixer.project.md").write_text(
+        "Contract version: 1\nContract verified by: test\n\n"
+        "Task/bug file: tasks/TASK-*.md\nTest paths: tests/\nFull suite: pytest\n",
+        encoding="utf-8",
+    )
+    body = "db_password: hunter2plusmore\n"
+    command = f"printf '%s' '{body}' >> {ledger}"
+    verdict = gate.decide(ledger=ledger, tool="shell", args={"command": command})
+    assert not verdict.allow, "a secret written through the shell was allowed"
+    assert verdict.verdict_of == "secret-in-record", verdict.reason

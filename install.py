@@ -851,8 +851,11 @@ RELOAD_ADVICE: Final[dict[str, str]] = {
     "claude": "start a new Claude Code session — hooks and rules are read at session start",
     "codex": "start a new Codex session, and re-trust the hook if Codex asks — a changed hook "
     "definition is skipped until it is trusted again",
-    "opencode": "restart OpenCode so the plugin module is reloaded",
-    "openclaw": "restart the OpenClaw gateway so the plugin is reloaded",
+    "opencode": "restart OpenCode so the skill is reloaded — the gate is NOT wired for this target "
+    "(it needs `.opencode/plugin/bugfixer-gate.ts`, which the installer does not place), so the "
+    "plugin protects nothing here until that file exists",
+    "openclaw": "restart the OpenClaw gateway so the skill is reloaded — the gate is NOT wired for "
+    "this target (it needs the OpenClaw plugin entry, which the installer does not place)",
 }
 
 

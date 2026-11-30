@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from . import perms
+from . import ledger_texts, perms
 
 #: The four parts, as headings. Order matters to a reader; the gate does not require it.
 PARTS: Final[tuple[str, ...]] = (
@@ -71,6 +71,11 @@ def _clamp(path: Path) -> None:
 def task_directory(ledger: Path) -> Path:
     """The directory a ledger's subtask files live in.
 
+    Delegates to :func:`bugfixer.ledger_texts.task_directory` rather than re-deriving the number: the two
+    used to be separate implementations, and they disagreed on a dotted id — the writer created
+    `TASK-090.1/` while the reader looked in `TASK-090/` (TASK-090 CR-43). One function cannot disagree
+    with itself.
+
     Args:
         ledger: Main task path.
 
@@ -78,9 +83,7 @@ def task_directory(ledger: Path) -> Path:
         ``tasks/TASK-086`` for ``tasks/TASK-086-something.md``: the number only, because the whole stem
         would name a directory that does not exist.
     """
-    name = ledger.stem
-    number = name.split("-")[0] + "-" + name.split("-")[1] if "-" in name else name
-    return ledger.parent / number
+    return ledger_texts.task_directory(ledger)
 
 
 def subtask_file_name(index: int, title: str) -> str:
@@ -105,7 +108,9 @@ def subtask_file_name(index: int, title: str) -> str:
     return f"ST-{index}-{slug}.md" if slug else f"ST-{index}.md"
 
 
-def main_task_text(*, title: str, description: str, subtasks: tuple[str, ...]) -> str:
+def main_task_text(
+    *, title: str, description: str, subtasks: tuple[str, ...], ledger: Path
+) -> str:
     """Render the main task: the four parts, with the subtask table already filled in.
 
     Args:
@@ -113,6 +118,8 @@ def main_task_text(*, title: str, description: str, subtasks: tuple[str, ...]) -
         description: The operator's own words. Kept verbatim: `## Task` is the reference point, and a
             creation command that rewrote it would be the drift the gate warns about.
         subtasks: One-line titles, in the order they are to be worked on.
+        ledger: The main task's path, which decides the directory the table links into. It is not derived
+            from `title`: the sub-files live beside the ledger, under the task number.
 
     Returns:
         The file's contents.
@@ -122,7 +129,11 @@ def main_task_text(*, title: str, description: str, subtasks: tuple[str, ...]) -
             id=f"ST-{index}",
             title=subtask,
             file=subtask_file_name(index, subtask),
-            relative=f"{task_directory(Path(title + '.md')).name}/{subtask_file_name(index, subtask)}",
+            # The link is relative to the main task's own directory and names **that** directory, which is
+            # where `task_directory` puts the file. It used to be built from the title, so every generated
+            # row pointed at a directory named after the task ("Stale cache/ST-1-….md") while the file sat
+            # in `tasks/TASK-700/` — a table that navigates nowhere (TASK-090 CR-42).
+            relative=f"{task_directory(ledger).name}/{subtask_file_name(index, subtask)}",
             status=OPEN,
         )
         for index, subtask in enumerate(subtasks, start=1)
@@ -174,7 +185,9 @@ def create(
 
     done: list[Created] = []
     folder = task_directory(ledger)
-    main_text = main_task_text(title=title, description=description, subtasks=subtasks)
+    main_text = main_task_text(
+        title=title, description=description, subtasks=subtasks, ledger=ledger
+    )
     if ledger.exists():
         done.append(Created(path=ledger, action="kept"))
     else:

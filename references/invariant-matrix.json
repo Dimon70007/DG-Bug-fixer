@@ -159,7 +159,11 @@
         "gate::test_below_the_attempt_cap_allows_phase4_writes",
         "gate::test_limit_reached_denies_writes",
         "limits_v3::test_twelve_attempts_exceed_the_cap",
-        "skill::test_counters_are_a_and_rechecks"
+        "skill::test_counters_are_a_and_rechecks",
+        "limits_v3::test_a_reset_with_no_reason_is_refused",
+        "limits_v3::test_a_reset_with_a_placeholder_reason_is_refused",
+        "limits_v3::test_a_ledger_quoting_the_rule_does_not_reset_itself",
+        "limits_v3::test_an_operator_reset_with_a_real_reason_still_works"
       ]
     },
     "4": {
@@ -464,7 +468,12 @@
         "phase2_without_prose_v3::test_an_unreadable_sub_file_refuses_before_the_filter",
         "read_verb_v3::test_an_unreadable_sub_file_is_a_refusal_naming_the_file",
         "read_plans_v3::test_every_plan_refuses_an_unreadable_sub_file",
-        "route_verb_v3::test_an_unreadable_sub_file_is_a_refusal"
+        "route_verb_v3::test_an_unreadable_sub_file_is_a_refusal",
+        "secret_repair_v3::test_a_secret_under_a_prefixed_name_is_still_found",
+        "secret_repair_v3::test_a_bare_token_is_masked_rather_than_quoted",
+        "secret_repair_v3::test_the_description_of_a_finding_does_not_quote_the_value",
+        "secret_repair_v3::test_a_git_sha_in_a_record_is_not_a_secret",
+        "secret_repair_v3::test_a_secret_written_through_a_shell_command_is_found"
       ]
     },
     "27": {
@@ -671,7 +680,10 @@
         "env_setup_v3::test_installing_a_dependency_is_open_during_init",
         "env_setup_v3::test_running_a_script_is_not_setup",
         "env_setup_v3::test_the_linter_check_is_still_open",
-        "env_setup_v3::test_the_window_does_not_open_source_or_environment_secrets"
+        "env_setup_v3::test_the_window_does_not_open_source_or_environment_secrets",
+        "fail_loud::test_every_payload_shape_produces_a_json_verdict",
+        "fail_loud::test_an_unreadable_payload_is_denied_rather_than_ignored",
+        "contract_v1::test_doctor_refuses_a_contract_with_no_ledger_to_point_at"
       ]
     },
     "38": {
@@ -688,7 +700,6 @@
         "init_and_required_contract::test_init_detects_a_test_command_in_a_subdirectory",
         "init_and_required_contract::test_init_ignores_manifests_inside_vendor_directories",
         "init_and_required_contract::test_generated_contract_states_it_is_unverified",
-        "init_and_required_contract::test_doctor_warns_that_an_unverified_contract_has_not_been_checked",
         "init_and_required_contract::test_init_fills_prohibitions_with_the_safe_baseline",
         "init_and_required_contract::test_init_detects_the_test_command_from_the_project",
         "init_and_required_contract::test_a_detected_contract_is_usable_after_one_confirmation",
@@ -698,7 +709,8 @@
         "init_and_required_contract::test_a_project_install_writes_a_starting_contract",
         "init_and_required_contract::test_a_project_install_does_not_overwrite_a_hand_written_contract",
         "write_scope_v3::test_a_weak_directory_name_needs_test_files_inside",
-        "write_scope_v3::test_a_strong_directory_name_is_accepted_without_files"
+        "write_scope_v3::test_a_strong_directory_name_is_accepted_without_files",
+        "init_and_required_contract::test_doctor_refuses_a_contract_that_was_never_verified"
       ]
     },
     "39": {
@@ -712,8 +724,6 @@
         "contract_v1::test_every_field_the_validator_requires_is_taught_by_the_template",
         "contract_v1::test_a_contract_without_test_paths_names_the_point_it_belongs_to",
         "contract_v1::test_raw_dumps_absence_is_a_warning_not_a_failure",
-        "contract_v1::test_doctor_accepts_a_template_shaped_contract",
-        "contract_v1::test_doctor_warns_about_raw_dumps_but_exits_zero",
         "contract_v1::test_doctor_reports_where_the_gate_would_look",
         "init_and_required_contract::test_doctor_warns_when_the_contract_is_older_than_the_schema",
         "init_and_required_contract::test_doctor_warns_when_the_contract_is_newer_than_the_schema",
@@ -722,7 +732,12 @@
         "init_and_required_contract::test_the_doctor_version_warning_points_at_the_documented_procedure",
         "skill::test_contract_template_covers_every_required_field",
         "write_scope_v3::test_the_new_fields_do_not_add_a_fifth_required_point",
-        "write_scope_v3::test_init_writes_the_three_new_fields"
+        "write_scope_v3::test_init_writes_the_three_new_fields",
+        "contract_v1::test_doctor_refuses_a_contract_the_gate_would_refuse",
+        "contract_v1::test_doctor_says_what_to_do_about_an_unverified_contract",
+        "contract_v1::test_doctor_accepts_a_filled_and_verified_contract",
+        "contract_v1::test_doctor_warns_about_raw_dumps_but_does_not_fail_on_them",
+        "contract_v1::test_doctor_and_the_gate_agree_on_the_verification_line"
       ]
     },
     "40": {
@@ -748,7 +763,10 @@
         "skill::test_harnesses_without_a_context_channel_do_not_pretend_to_have_one",
         "skill::test_invocation_table_covers_every_harness",
         "skill::test_invocation_syntax_matches_the_matrix",
-        "skill::test_no_harness_specific_tool_name_is_used_as_an_instruction"
+        "skill::test_no_harness_specific_tool_name_is_used_as_an_instruction",
+        "deploy_v3::test_an_unwired_target_does_not_tell_the_operator_to_restart_for_the_gate",
+        "deploy_v3::test_an_unwired_target_names_what_is_missing",
+        "deploy_v3::test_a_wired_target_still_gets_its_restart_line"
       ]
     },
     "41": {
@@ -804,7 +822,10 @@
         "skill::test_the_prohibitions_keep_the_boundary_rule_and_point_at_the_alternative",
         "project_boundary_v3::test_a_read_only_stash_subcommand_is_not_a_write",
         "measurement_v3::test_the_stand_helper_writes_inside_the_project_and_never_to_a_system_directory",
-        "project_boundary_v3::test_a_write_to_a_system_directory_is_still_refused"
+        "project_boundary_v3::test_a_write_to_a_system_directory_is_still_refused",
+        "write_scope_v3::test_production_code_is_not_exempt_because_of_a_directory_name",
+        "write_scope_v3::test_a_path_that_climbs_out_is_outside",
+        "write_scope_v3::test_a_relative_target_that_climbs_out_is_outside_the_project"
       ]
     },
     "44": {
@@ -823,7 +844,8 @@
         "write_scope_v3::test_a_log_write_with_no_readable_target_is_not_a_dump",
         "project_boundary_v3::test_a_backup_into_a_log_directory_is_not_a_code_edit",
         "project_boundary_v3::test_a_backup_into_the_backup_directory_is_not_a_code_edit",
-        "skill::test_the_skill_names_the_backup_directory_and_the_stand_location"
+        "skill::test_the_skill_names_the_backup_directory_and_the_stand_location",
+        "write_scope_v3::test_the_real_exemptions_still_hold"
       ]
     },
     "45a": {
@@ -839,7 +861,10 @@
         "quote_syntax_v3::test_a_nested_print_of_a_redirect_is_refused",
         "quote_syntax_v3::test_the_suite_command_is_still_allowed",
         "skill::test_the_skill_forbids_inline_scripts_and_says_what_to_do_instead",
-        "skill::test_a_probe_is_deleted_once_its_finding_has_a_test"
+        "skill::test_a_probe_is_deleted_once_its_finding_has_a_test",
+        "quote_syntax_v3::test_a_redirect_into_a_quoted_path_is_a_write",
+        "quote_syntax_v3::test_a_quoted_metacharacter_is_still_text",
+        "write_scope_v3::test_a_destination_key_is_a_target"
       ]
     },
     "46": {
@@ -865,7 +890,11 @@
         "write_scope_v3::test_editing_the_plugin_tree_is_refused_without_the_flag",
         "write_scope_v3::test_the_dev_plugin_flag_allows_the_plugin_tree",
         "write_scope_v3::test_the_flag_does_not_open_the_projects_code",
-        "write_scope_v3::test_the_flag_is_only_a_cli_argument"
+        "write_scope_v3::test_the_flag_is_only_a_cli_argument",
+        "verify_hook_v3::test_a_hook_that_allows_everything_is_not_reported_as_working",
+        "verify_hook_v3::test_a_hook_that_denies_the_payload_is_reported_as_working",
+        "verify_hook_v3::test_a_nested_hook_shape_is_read_not_skipped",
+        "verify_hook_v3::test_a_nested_hook_that_allows_is_not_reported_as_working"
       ]
     },
     "48": {
@@ -943,7 +972,10 @@
         "decomposition_v3::test_the_suggestion_is_not_a_refusal",
         "phase2_without_prose_v3::test_the_journal_subtask_field_is_a_visit_count_not_a_pointer",
         "phase2_without_prose_v3::test_a_table_that_disagrees_with_the_journal_is_refused",
-        "phase2_without_prose_v3::test_an_agreeing_journal_is_not_refused"
+        "phase2_without_prose_v3::test_an_agreeing_journal_is_not_refused",
+        "ledger_creation_v3::test_a_generated_link_points_at_the_directory_the_file_is_in",
+        "ledger_creation_v3::test_a_dotted_task_number_reads_its_own_sub_files",
+        "ledger_creation_v3::test_a_plain_task_number_is_unchanged_by_the_dotted_rule"
       ]
     },
     "51": {
@@ -990,7 +1022,10 @@
         "tool_shape_v3::test_a_read_under_an_unknown_name_is_allowed",
         "tool_shape_v3::test_a_write_under_an_unknown_name_is_allowed_where_the_paths_are",
         "tool_shape_v3::test_a_write_under_an_unknown_name_is_judged_by_the_phase",
-        "tool_shape_v3::test_the_proxy_wrapper_is_not_itself_a_write"
+        "tool_shape_v3::test_the_proxy_wrapper_is_not_itself_a_write",
+        "tool_shape_v3::test_a_write_payload_is_a_write_whatever_the_tool_is_called",
+        "tool_shape_v3::test_a_shell_payload_is_a_write_whatever_the_tool_is_called",
+        "tool_shape_v3::test_a_read_payload_under_a_write_name_is_still_a_read"
       ]
     },
     "53": {

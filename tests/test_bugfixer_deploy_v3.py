@@ -46,7 +46,56 @@ def _load(name: str, path: Path):
     return module
 
 
+def _install(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run the installer with the arguments given."""
+    return subprocess.run(
+        [sys.executable, str(_INSTALL), *args], text=True, capture_output=True, check=False
+    )
+
+
 def _install_into(project: Path) -> subprocess.CompletedProcess[str]:
+    """Install the skill into a project the way an operator would."""
+
+    return subprocess.run(
+        [sys.executable, str(_INSTALL), "--target", "cursor", "--project", str(project)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+# --- a target that cannot be wired says so once (TASK-090 CR-26) ---------------
+#
+# `--target opencode` printed "restart OpenCode so the plugin module is reloaded" one line after saying the gate
+# is not wired for it, and `--target openclaw` printed the restart line with **no** warning at all, because
+# `_write_hooks` iterates only the three project targets and an openclaw plan never reaches the "no hook file"
+# branch. Measured 2026-11-30 on the installed tree.
+
+
+def test_an_unwired_target_does_not_tell_the_operator_to_restart_for_the_gate(
+    tmp_path: Path,
+) -> None:
+    """The restart advice is about reloading the gate; if the gate was not wired, it reloads nothing."""
+    result = _install("--target", "opencode", "--project", str(tmp_path), "--dry-run")
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "not wired" in output.lower(), output
+    assert "restart OpenCode so the plugin module is reloaded" not in output, output
+
+
+def test_an_unwired_target_names_what_is_missing(tmp_path: Path) -> None:
+    """A refusal without a next step is a wall: the message has to say the gate is not enforced."""
+    result = _install("--target", "opencode", "--project", str(tmp_path), "--dry-run")
+    output = (result.stdout + result.stderr).lower()
+    assert "gate is not wired" in output or "not wired for it" in output, output
+
+
+def test_a_wired_target_still_gets_its_restart_line(tmp_path: Path) -> None:
+    """The correction must not silence the three targets that are wired."""
+    result = _install("--target", "cursor", "--project", str(tmp_path), "--dry-run")
+    output = (result.stdout + result.stderr).lower()
+    assert result.returncode == 0, output
+    assert "restart" in output or "new chat" in output, output
     """Run the skill's own installer for a project-scope Cursor install."""
     return subprocess.run(
         [sys.executable, str(_INSTALL), "--target", "cursor", "--project", str(project)],

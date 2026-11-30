@@ -280,10 +280,16 @@ def test_already_tried_decides_the_same_on_the_filtered_and_the_whole_text(
     assert machine.attempt_count(whole) == 2, "the fixture must carry attempts, or the check is 0 == 0"
 
 
-def test_the_filter_keeps_every_guard_answer_not_only_already_tried(
-    gate, machine, tmp_path: Path
-) -> None:
-    """Phase 2 leaves the table to `FIRST_GUESS` and `PROVEN`, so the hypotheses must survive too."""
+def test_the_filter_keeps_every_answer_phase_2_needs(gate, machine, tmp_path: Path) -> None:
+    """Phase 2 leaves the table to `FIRST_GUESS`, so the hypotheses must survive too.
+
+    **The results table does not, and this assertion changed on purpose.** The first version asserted that the
+    phase-2 filter kept it, reasoning that "the same phase has to leave the table able to answer `PROVEN`
+    afterwards". Measurement of what phase 2 actually decides contradicts that: `PROVEN` runs in **phase 5**, and
+    phase 5 has its own plan that keeps the table whole. Keeping the table in a phase-2 read bought nothing and
+    cost the rows' tokens — `probes/st7_phase2_hypotheses.py` measures 19-20% against the full record format with
+    every phase-2 answer identical.
+    """
     ledger = _ledger(tmp_path)
     texts = gate.ledger_texts(ledger)
     whole = "\n\n".join(fragment.text for fragment in texts.texts())
@@ -292,7 +298,13 @@ def test_the_filter_keeps_every_guard_answer_not_only_already_tried(
     assert [record.id for record in gate.parse_records(filtered)] == [
         record.id for record in gate.parse_records(whole)
     ]
-    assert machine.results_table_present(filtered) is True
+    assert machine.verdict_of_last_probe(filtered) == machine.verdict_of_last_probe(whole)
+    assert machine.attempt_count(filtered) == machine.attempt_count(whole)
+    assert machine.results_table_present(filtered) is False, (
+        "phase 2 does not read the results table; if it started to, this assertion would be the place to notice"
+    )
+    # And the table is still there where it is needed: the phase-5 plan keeps the record blocks whole.
+    assert machine.results_table_present(gate.distill_phase5(texts)) is True
 
 def test_the_filter_is_a_rule_over_the_gate_markers(gate) -> None:
     """A marker the code enforces is a class in the filter, or the filter is a tuned regex again."""

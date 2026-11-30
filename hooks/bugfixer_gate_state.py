@@ -192,6 +192,55 @@ _EVIDENCE_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 
+#: A hypothesis block: `### H<n>` to the next level-2/3 heading.
+_HYPOTHESIS_BLOCK_RE: Final[re.Pattern[str]] = re.compile(
+    r"^### H\d+\s+—.*?(?=^#{2,3} |\Z)", re.MULTILINE | re.DOTALL
+)
+
+#: The counter and the pointer, the two markers phase 2 reads outside the blocks.
+_ROUTE_MARKERS_RE: Final[re.Pattern[str]] = re.compile(
+    M + r"(?:Attempt\s+\d+\s+consumed\b|Working on:\s*H\d+\s*$)", re.MULTILINE
+)
+
+#: A probe block's **heading and field table**, without its results table or its prose. The verdict a phase-2 read
+#: needs lives in the `Outcome` row, so the table is the unit; the rows below it are phase 3's evidence.
+_PROBE_FIELDS_RE: Final[re.Pattern[str]] = re.compile(
+    r"^### F\d+\s+—[^\n]*\n(?:\|[^\n]*\n)+", re.MULTILINE
+)
+
+#: The verdict bullets of a `#### Records` list, which derive a hypothesis's status.
+_VERDICT_BULLET_RE: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t]*[-*][ \t]+F\d+[ \t]*→[ \t]*[A-Z][A-Z ]*.*$", re.MULTILINE
+)
+
+
+def route_record_text(text: str) -> str:
+    """The part of a sub-file phase 2 reads: the hypotheses, the verdicts and the counters.
+
+    Phase 2 answers two questions — *is there an attempt already?* and *is there a hypothesis?* — and both are
+    computable from less than the whole record. Four classes, and the third was found by measurement rather than
+    by reading the guard: a first version kept only the hypothesis blocks and the verdict bullets, and
+    `verdict_of_last_probe` returned empty, because the verdict lives in a probe's `Outcome` row
+    (`probes/st7_phase2_hypotheses.py`, `rc=0`, 19-20% cheaper than the full record format with every answer
+    identical).
+
+    What it drops — on purpose — is the evidence: results-table rows, `ФАКТ` lines, prose. Phase 3 reads those.
+
+    Args:
+        text: One fragment.
+
+    Returns:
+        The kept parts, in order.
+    """
+    parts = [
+        "\n\n".join(match.group(0).rstrip() for match in _HYPOTHESIS_BLOCK_RE.finditer(text)),
+        "\n".join(match.group(0).strip() for match in _VERDICT_BULLET_RE.finditer(text)),
+        "\n\n".join(match.group(0).rstrip() for match in _PROBE_FIELDS_RE.finditer(text)),
+        "\n".join(match.group(0).strip() for match in _ROUTE_MARKERS_RE.finditer(text)),
+    ]
+    return "\n\n".join(part for part in parts if part)
+
+
 def record_blocks(text: str) -> str:
     """The record blocks of one fragment plus every evidence line written outside one, all whole.
 
@@ -1251,6 +1300,84 @@ def _require_ledger(raw: str) -> Path:
 DECOMPOSE_AFTER: Final[int] = 5
 
 
+def _print_route(ledger: Path) -> int:
+    """Print the two answers phase 2 needs, and the exit they decide (TASK-089 ST-7, operator 04:39).
+
+    `ALREADY_TRIED` reads exactly two things — the attempt count and the last verdict — and both are computed
+    over the whole run here. So phase 2 does not need a sub-file's **text** to route: it needs two numbers, and a
+    number is not a read. Printing them is what lets step 2.1 stay on the main task.
+
+    The edge is derived from the same guard the transition runs, so the answer and the transition cannot
+    disagree: a verb that decided `ALREADY_TRIED` while `guard_already_tried` refused would send the agent into
+    a retry loop.
+
+    Args:
+        ledger: The task file.
+
+    Returns:
+        ``0`` when the answers were printed, ``2`` when the ledger cannot be routed.
+    """
+    try:
+        _journal.read_events(ledger)
+    except _journal.JournalError as error:
+        print(f"bugfixer-state: {error}", file=sys.stderr)
+        return 2
+    text = ledger_readers.ledger_texts(ledger)
+
+    for fragment in text.subfiles:
+        if fragment.unreadable:
+            print(
+                f"bugfixer-state: cannot read the sub-task file {fragment.label} ({fragment.path}), so the "
+                "attempt count cannot be trusted: a file that could not be read is not a file with no "
+                "attempts. Fix its permissions or remove it from the task folder.",
+                file=sys.stderr,
+            )
+            return 2
+    try:
+        text.require_active()
+    except texts_module.AmbiguousSubtaskError as refusal:
+        # Two rows claim to be in work. That is a refusal in **any** ledger: the answer would be about a
+        # subtask the table cannot name.
+        print(f"bugfixer-state: {refusal}", file=sys.stderr)
+        return 2
+    except texts_module.NoOpenSubtaskError as refusal:
+        # A finished table is a legitimate ledger and routes fine — phases 1-2 do not need an open row.
+        # An inline ledger has no table at all, and needs none either. Only a **split** ledger with no
+        # open row is answered here, and it routes: the history is what decides the exit.
+        del refusal
+
+    attempts = attempt_count(text)
+    if attempts < 0:
+        print(
+            "bugfixer-state: the ledger has a `Counter reset:` line without the operator's authorization, "
+            "so no attempt count is printed. Only the operator resets `A`, in the form "
+            "`Counter reset: A -> 0 (by operator: <reason>)`.",
+            file=sys.stderr,
+        )
+        return 2
+
+    verdict = verdict_of_last_probe(text)
+    edge = "ALREADY_TRIED" if attempts > 0 and verdict != "CONFIRMED" else ""
+    if verdict == "CONFIRMED":
+        edge = "PROVEN"
+    elif attempts == 0:
+        edge = "FIRST_GUESS"
+
+    print(
+        json.dumps(
+            {
+                "attempts": attempts,
+                "last_verdict": verdict,
+                "edge": edge,
+                "active_subtask": text.active,
+                "phase": int(load(ledger).get("phase") or 1),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def _print_subtasks(ledger: Path) -> int:
     """Print the sub-task status table as the gate reads it (§5.3a), with its decomposition parent.
 
@@ -1354,7 +1481,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("ledger", help="ledger file (the task file for the bug)")
     parser.add_argument(
-        "field", nargs="?", choices=("phase", "advance", "status", "edges", "subtasks")
+        "field", nargs="?", choices=("phase", "advance", "status", "edges", "subtasks", "route")
     )
     parser.add_argument("value", nargs="?", help="target phase, or status value")
     parser.add_argument(
@@ -1382,6 +1509,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.field == "subtasks":
         return _print_subtasks(ledger)
+
+    if args.field == "route":
+        return _print_route(ledger)
 
     if args.value is None:
         print(f"bugfixer-state: {args.field} requires a value", file=sys.stderr)

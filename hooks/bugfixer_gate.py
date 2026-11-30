@@ -2105,10 +2105,10 @@ def distill_phase2(text: "str | LedgerTexts") -> str:
                 "would send the run to re-probe a hypothesis that was already paid for."
             )
     text.require_active()
-    filter_record = _state_module().filter_record_text
+    narrow = _state_module().route_record_text
     parts = [text.main.text]
-    parts.extend(filter_record(fragment.text) for fragment in text.subfiles)
-    return "\n\n".join(parts)
+    parts.extend(narrow(fragment.text) for fragment in text.subfiles)
+    return "\n\n".join(part for part in parts if part.strip())
 
 
 def distill_phase4(text: "str | LedgerTexts") -> str:

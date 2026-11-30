@@ -1331,7 +1331,8 @@
         "st092_live_smoke_v3::test_st092_live_smoke_probe_writes_cost_log",
         "mirror_v3::test_brief_report_cli_publishes_pointer",
         "mirror_v3::test_write_back_without_full_report_fails_before_user_file_write",
-        "mirror_v3::test_brief_report_is_required_before_next_subtask_can_be_published"
+        "mirror_v3::test_brief_report_is_required_before_next_subtask_can_be_published",
+        "invariant_matrix_v3::test_task_092_ownership_is_explicit_and_unique"
       ]
     }
   }

@@ -139,6 +139,35 @@ def test_no_test_is_named_twice() -> None:
     assert not clashes, f"tests with two owners: {clashes}"
 
 
+def test_task_092_ownership_is_explicit_and_unique() -> None:
+    """TASK-092 ownership stays auditable after its one-off matrix probe is removed."""
+    expected = {
+        "limit_reached_phase5_v3::test_denied_limit_reached_write_leaves_journal_phase_unchanged": "3",
+        "whole_file_read_v3::test_whole_file_read_of_large_file_is_refused_naming_bugfixer_read": "56",
+        "mirror_v3::test_discovery_prefers_mirror_main_when_present": "57",
+        "mirror_v3::test_write_to_user_file_refused_when_mirror_exists": "57",
+        "mirror_v3::test_advance_2_to_3_on_mirror_main_refuses_when_user_file_changed": "57",
+        "mirror_v3::test_remirror_preserves_live_main_findings": "TASK-092",
+        "mirror_v3::test_subtask_path_for_id_does_not_confuse_st1_with_st10": "TASK-092",
+        "mirror_v3::test_brief_report_cli_publishes_pointer": "TASK-092",
+        "mirror_v3::test_write_back_without_full_report_fails_before_user_file_write": "TASK-092",
+        "mirror_v3::test_brief_report_is_required_before_next_subtask_can_be_published": "TASK-092",
+        "refusal_quotes_v3::test_rule_quotes_use_semantically_owned_invariant_numbers": "TASK-092",
+        "st092_live_smoke_v3::test_st092_live_smoke_probe_writes_cost_log": "TASK-092",
+    }
+    matrix = _matrix()
+    actual: dict[str, str] = {}
+    for invariant, entry in matrix["invariants"].items():
+        for test_name in entry.get("tests", []):
+            actual[test_name] = invariant
+    for requirement, entry in matrix["support"].items():
+        owner = "TASK-092" if requirement.startswith("TASK-092 ") else requirement
+        for test_name in entry["tests"]:
+            actual[test_name] = owner
+
+    assert {name: actual.get(name) for name in expected} == expected
+
+
 def test_the_matrix_says_what_it_is_for() -> None:
     """A generated file with no explanation is one nobody regenerates correctly."""
     about = _matrix()["about"]

@@ -465,14 +465,19 @@ than re-probing the obvious version.
 
 ## Phase 3 — RESEARCH
 
-**Read the working subtask, not every subtask.** Phase 3 and phase 4 work on one subtask: run
-`bugfixer read <ledger> phase4` instead of opening the ledger and its files — it prints the main task whole and
-the **active** subtask's file in full, and nothing of the others. Measured on real ledgers: 6 516 tokens against
-83 967 for every sub-file of the same task (92%).
+**Read everything. This is the one phase where a narrow read is a mistake.** Phase 3 generates hypotheses, and a
+hypothesis is a guess about a mechanism — it is built by comparing what every subtask already tried, what its
+probes showed, and what the logs say. Reading only the active subtask would hide exactly the refutations the next
+guess depends on. So: read the main task **and** the sub-tasks, openly, and follow a log or a probe into whichever
+file it lives in. Nothing here restricts the agent — there is no gate on a read.
+
+What is worth doing in this phase is not reading less but **not re-reading what is already in hand**: the
+`### F<n>` records of the earlier subtasks are where the dead ends are, and they are quoted by `F<n>`, so a run
+that opens the file once per hypothesis is paying twice for the same text.
 
 **The entry determines the branch.** Arrived via `DEEPEN_SAME` → only **3.0d**. Arrived via
 `ALREADY_TRIED` / `QUEUE_EXHAUSTED` → **3.0q**, then 3.1…3.7. The two must not be mixed: otherwise
-"there is an unproven one → straight to 4" leads to somebody else's hypothesis and the deepeningdisappears.
+"there is an unproven one → straight to 4" leads to somebody else's hypothesis and the deepening disappears.
 
 | Step | Action | Record |
 |---|---|---|
@@ -513,6 +518,11 @@ nothing is not research), an unchecked `H<n>`, and `Working on:` naming **that**
 `Mechanism`/`Prediction` extended, is what the edge takes.
 
 ## Phase 4 — PROBE (a loop over the hypothesis queue)
+
+**Read the working subtask, not every subtask.** The loop below edits code against one hypothesis, which lives in
+one subtask's file: run `bugfixer read <ledger> phase4` rather than opening the ledger and its files — it prints
+the main task and the **active** subtask in full, and nothing of the others. It refuses a table with no open row,
+because a working read needs a subtask to work on.
 
 | Step | Action | Record |
 |---|---|---|

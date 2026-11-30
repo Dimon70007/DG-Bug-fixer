@@ -129,7 +129,13 @@
         "read_plans_v3::test_phase5_reads_the_active_subtask_even_though_it_is_not_closed",
         "read_plans_v3::test_phase5_reads_a_run_that_finished_on_an_early_subtask",
         "read_plans_v3::test_an_all_closed_table_is_a_refusal_for_the_plans_that_need_a_subtask",
-        "read_plans_v3::test_the_plan_descriptions_do_not_trail_the_behaviour"
+        "read_plans_v3::test_the_plan_descriptions_do_not_trail_the_behaviour",
+        "phase_reads_v3::test_every_reading_phase_names_the_plan_it_uses",
+        "phase_reads_v3::test_a_phase_with_no_plan_says_why_it_has_none",
+        "phase_reads_v3::test_every_plan_the_verb_offers_is_used_by_some_phase",
+        "phase_reads_v3::test_the_skill_does_not_describe_a_plan_differently_from_the_verb",
+        "phase_reads_v3::test_phase_3_does_not_narrow_the_read",
+        "phase_reads_v3::test_every_plan_is_still_used_after_phase_3_was_opened_up"
       ]
     },
     "3": {

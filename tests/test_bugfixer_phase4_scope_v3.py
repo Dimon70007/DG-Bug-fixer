@@ -129,6 +129,18 @@ def test_a_phase_4_edit_naming_a_missing_hypothesis_is_allowed(gate, phase4: Pat
     assert verdict.allow, verdict.reason
 
 
+def test_phase4_plugin_tree_write_requires_dev_plugin(gate, phase4: Path) -> None:
+    """Plugin code remains protected even while a normal probe is running."""
+    args = {"file_path": "skills/bug-fixer/hooks/changed.py", "content": "x = 2\n"}
+
+    denied = gate.decide(ledger=phase4, tool="write", args=args)
+    allowed = gate.decide(ledger=phase4, tool="write", args=args, dev_plugin=True)
+
+    assert not denied.allow
+    assert "dev-plugin" in denied.reason
+    assert allowed.allow, allowed.reason
+
+
 def test_a_marker_written_as_a_table_row_is_allowed_in_phase_4(gate, phase4: Path) -> None:
     """A formatting rule in the ledger must not stop a probe."""
     text = phase4.read_text(encoding="utf-8") + "\n| Attempt | 3 consumed |\n"

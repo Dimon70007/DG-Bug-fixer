@@ -99,13 +99,6 @@ def test_a_wired_target_still_gets_its_restart_line(tmp_path: Path) -> None:
     output = (result.stdout + result.stderr).lower()
     assert result.returncode == 0, output
     assert "restart" in output or "new chat" in output, output
-    """Run the skill's own installer for a project-scope Cursor install."""
-    return subprocess.run(
-        [sys.executable, str(_INSTALL), "--target", "cursor", "--project", str(project)],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
 
 
 def _run_hook(project: Path, payload: dict) -> subprocess.CompletedProcess[str]:

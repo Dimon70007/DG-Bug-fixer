@@ -68,6 +68,21 @@ def test_the_switch_turns_off_the_phase_rule_for_this_ledger(gate, tmp_path: Pat
     assert verdict.allow, verdict.reason
 
 
+def test_legacy_off_does_not_allow_plugin_tree_writes_without_dev_plugin(
+    gate, tmp_path: Path
+) -> None:
+    """The compatibility marker cannot become an escape hatch for plugin self-modification."""
+    ledger = _project(tmp_path / "off", "\nPhase gate: off\n")
+    args = {"file_path": "skills/bug-fixer/hooks/changed.py", "content": "x = 1\n"}
+
+    denied = gate.decide(ledger=ledger, tool="write", args=args)
+    allowed = gate.decide(ledger=ledger, tool="write", args=args, dev_plugin=True)
+
+    assert not denied.allow
+    assert "dev-plugin" in denied.reason
+    assert allowed.allow, allowed.reason
+
+
 def test_the_switch_does_not_disable_the_gate(gate, tmp_path: Path) -> None:
     """A terminal status still stops every write: the switch targets one rule, not the guard.
 

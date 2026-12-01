@@ -120,6 +120,24 @@ def test_phase1_denies_production_writes(gate, project: Path) -> None:
     assert "Phase 1" in verdict.reason
 
 
+def test_journal_write_failure_is_returned_as_a_diagnostic(
+    gate, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal must expose an unavailable journal instead of silently losing the record."""
+    project.write_text("# Bug\n\nPhase gate: on\n", encoding="utf-8")
+
+    def fail_append(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise OSError("journal unavailable")
+
+    monkeypatch.setattr(gate.journal, "append_event", fail_append)
+    verdict = _verdict(gate, project, "write", {"file_path": "src/main.py"})
+
+    assert not verdict.allow
+    assert verdict.verdict_of == "phase-ban"
+    assert verdict.diagnostic == "journal unavailable"
+
+
 def test_phase1_allows_reads(gate, project: Path) -> None:
     """Reading production code is how the cause is found."""
     assert _verdict(gate, project, "read", {"file_path": "src/main.py"}).allow

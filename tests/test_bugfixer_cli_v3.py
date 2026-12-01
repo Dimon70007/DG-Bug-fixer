@@ -119,6 +119,27 @@ def _payload(path: str, project: Path) -> str:
     )
 
 
+def test_select_pins_the_ledger_used_by_doctor_and_gate(tmp_path: Path) -> None:
+    """An explicit selector must override mtime-based discovery."""
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    selected = tasks / "TASK-095.md"
+    newer = tasks / "TASK-096.md"
+    selected.write_text("# selected\n", encoding="utf-8")
+    newer.write_text("# newer\n", encoding="utf-8")
+    (tmp_path / "bug-fixer.project.md").write_text(
+        "## Ledger\n\n- Task/bug file: tasks/TASK-*.md\n", encoding="utf-8"
+    )
+
+    result = _cli("select", str(selected), cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    selector = tmp_path / ".dg_bug_fixer" / "active-ledger"
+    assert selector.read_text(encoding="utf-8").strip() == str(selected.resolve())
+    gate = _load("bugfixer_selector_gate", _GATE)
+    assert gate.discover_ledger(tmp_path) == selected.resolve()
+
+
 # --- DoD-4: the verbs exist --------------------------------------------------
 
 
@@ -126,7 +147,7 @@ def test_the_entry_point_offers_every_verb_a_run_calls(tmp_path: Path) -> None:
     """`--help` is the inventory: a verb missing here has no supported way in."""
     result = _cli("--help", cwd=tmp_path)
     assert result.returncode == 0, result.stderr
-    for verb in ("init", "doctor", "gate", "state", "secrets", "hooks"):
+    for verb in ("init", "doctor", "select", "gate", "state", "secrets", "hooks"):
         assert verb in result.stdout, f"`bugfixer {verb}` is not offered"
 
 

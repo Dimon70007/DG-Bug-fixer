@@ -32,6 +32,7 @@ if str(PLUGIN_ROOT / "lib") not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT / "lib"))
 
 from bugfixer import contract  # noqa: E402
+from bugfixer import active_ledger  # noqa: E402
 from bugfixer import ledger as ledger_module  # noqa: E402
 from bugfixer import mirror as mirror_module  # noqa: E402
 from bugfixer import readiness  # noqa: E402
@@ -113,6 +114,25 @@ def _hook_main(verb: str) -> Callable[[list[str] | None], int]:
     spec.loader.exec_module(module)
     main: Callable[[list[str] | None], int] = module.main
     return main
+
+
+def _select(project: Path, raw_ledger: str) -> int:
+    """Select the project ledger used by the gate and readiness checks.
+
+    Args:
+        project: Project root.
+        raw_ledger: Absolute or project-relative ledger path.
+
+    Returns:
+        ``0`` when the selector was written, otherwise ``2``.
+    """
+    try:
+        selected = active_ledger.select(project, raw_ledger)
+    except (OSError, active_ledger.ActiveLedgerError) as error:
+        print(f"bugfixer select: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    print(f"active ledger: {selected}")
+    return EXIT_OK
 
 
 def _doctor(project: Path) -> int:
@@ -474,6 +494,16 @@ def main(argv: list[str] | None = None) -> int:
         help="replace an existing contract; it holds this project's decisions",
     )
 
+    select = sub.add_parser(
+        "select", help="select the project ledger used by the gate and readiness checks"
+    )
+    select.add_argument("ledger", help="absolute or project-relative task file")
+    select.add_argument(
+        "--project",
+        default=".",
+        help="project directory containing the ledger (default: current directory)",
+    )
+
     doctor = sub.add_parser("doctor", help="validate the project contract")
     doctor.add_argument(
         "--project",
@@ -552,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(arguments)
 
-    if args.verb in {"init", "doctor", "new", "read", "mirror"}:
+    if args.verb in {"init", "doctor", "select", "new", "read", "mirror"}:
         if args.verb == "new":
             return _new(args)
         if args.verb == "read":
@@ -566,6 +596,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verb == "init":
         return _init(project, force=args.force)
+    if args.verb == "select":
+        return _select(project, args.ledger)
     if args.verb == "doctor":
         return _doctor(project)
     # Every other verb is dispatched above, before the parser: the subparsers exist so `--help`

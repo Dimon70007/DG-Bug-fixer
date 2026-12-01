@@ -46,6 +46,7 @@ _LIB = _HERE.parent / "lib"
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
+from bugfixer import active_ledger as active_ledger_module  # noqa: E402
 from bugfixer import contract as contract_module  # noqa: E402
 from bugfixer import ledger_texts as texts_module  # noqa: E402
 from bugfixer.ledger_texts import (  # noqa: E402
@@ -1018,11 +1019,13 @@ class Verdict:
         verdict_of: Stable identifier of the rule that refused (§5.4). Recorded in the
             journal so a refusal can be classified without parsing its wording — a reworded
             `why` used to break that classification silently (TASK-086 F10).
+        diagnostic: Runtime diagnostic when the gate could not record its decision.
     """
 
     allow: bool
     reason: str = ""
     verdict_of: str = ""
+    diagnostic: str = ""
 
 
 @dataclass(frozen=True)
@@ -1387,6 +1390,8 @@ def _emit(verdict: Verdict) -> None:
     if verdict.reason:
         payload["agent_message"] = verdict.reason
         payload["user_message"] = verdict.reason
+    if verdict.diagnostic:
+        payload["diagnostic"] = verdict.diagnostic
     print(json.dumps(payload))
 
 
@@ -1763,7 +1768,10 @@ def _resolve_ledger(event: dict[str, Any], explicit: str | None) -> Path | None:
         if path.is_file():
             return path
 
-    return discover_ledger(_project_root(event))
+    root = _project_root(event)
+    contract = _find_contract(root)
+    project_root = contract.parent.resolve() if contract is not None else root
+    return discover_ledger(project_root)
 
 
 def _project_root(event: dict[str, Any]) -> Path:
@@ -1968,6 +1976,30 @@ def discover_ledger(root: Path) -> Path | None:
             "`Task/bug file: <path or glob>`, for example `Task/bug file: tasks/TASK-*.md`, "
             "then run `bugfixer doctor` to confirm the gate can find it."
         )
+
+    try:
+        selected = active_ledger_module.read(root)
+    except active_ledger_module.ActiveLedgerError as error:
+        raise LedgerNotFoundError(str(error)) from error
+    if selected is not None:
+        selected_text = selected.read_text(encoding="utf-8", errors="replace")
+        if ledger_is_retired(selected_text):
+            raise LedgerNotFoundError(
+                f"the selected ledger {selected} is retired; choose an active task with "
+                "`bugfixer select <path>`"
+            )
+        if effective_status(selected, selected_text) in {
+            "DONE",
+            "PARTIAL",
+            "LIMIT_REACHED",
+            "BLOCKED",
+        }:
+            raise LedgerNotFoundError(
+                f"the selected ledger {selected} is terminal; choose an active task with "
+                "`bugfixer select <path>`"
+            )
+        preferred = _mirror_ledger_if_present(selected, project_root=root)
+        return preferred if preferred is not None else selected
 
     matches: list[Path] = []
     for base in (root, contract.parent):
@@ -3821,10 +3853,12 @@ def _is_path_finding(finding: secrets.Finding, line: str) -> bool:
     if finding.rule != "base64":
         return False
     run = line[finding.start : finding.end]
-    # A hex digest is not base64: it has **no** character outside `0-9a-f`, while a base64 run of 40+
-    # characters almost always does. A commit hash in a record is a fact a refuted probe must be able to
-    # write down, and refusing it made the honest record impossible (TASK-090 CR-30).
-    if all(character in "0123456789abcdefABCDEF" for character in run):
+    # A commit identifier is allowed only when the surrounding text identifies it as repository
+    # metadata. A bare hex digest can still be derived secret material and must remain refused.
+    if (
+        all(character in "0123456789abcdefABCDEF" for character in run)
+        and re.search(r"\b(?:commit|revert(?:ed)?|revision|sha(?:1|256)?)\b", line, re.IGNORECASE)
+    ):
         return True
     if "/" not in run:
         return False
@@ -3940,10 +3974,9 @@ def decide(
             fields["target"] = target
         try:
             journal.append_event(ledger, event="deny", why=verdict.reason, **fields)
-        except OSError:
-            # The journal is an observation, not a precondition (invariant 36): a full
-            # disk must not turn a documented refusal into a crash the agent cannot read.
-            pass
+        except OSError as error:
+            # Keep the original denial, but expose that its audit record was lost.
+            verdict = replace(verdict, diagnostic=str(error))
     return verdict
 
 
@@ -4238,6 +4271,12 @@ def _decide(
         return Verdict(allow=True)
 
     code_write = _is_code_write(detail, ledger, tool, dev_plugin=dev_plugin)
+    if _is_plugin_tree_write(detail, ledger, tool) and not dev_plugin:
+        return _deny(
+            "writes to the plugin tree require the explicit `--dev-plugin` flag; "
+            "a run that can rewrite its own guard has no guard.",
+            verdict_of="plugin-write",
+        )
     if (
         code_write
         and phase != 4
@@ -4833,6 +4872,21 @@ def _is_plugin_file(path: str, root: Path, *, dev_plugin: bool = False) -> bool:
     if _matches_markers(parts, _PLUGIN_WIRING_MARKERS):
         return True
     return dev_plugin and _matches_markers(parts, _SKILL_TREE_MARKERS)
+
+
+def _is_skill_tree_path(path: str, root: Path) -> bool:
+    """Whether a path resolves into the plugin's own skill tree."""
+    candidate = Path(path.strip().strip("\"'`")).expanduser()
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    return _matches_markers(_normalized(candidate).parts, _SKILL_TREE_MARKERS)
+
+
+def _is_plugin_tree_write(detail: str, ledger: Path, tool: str) -> bool:
+    """Whether a write targets the plugin tree and needs ``--dev-plugin``."""
+    root = _project_of(ledger)
+    targets = _shell_write_targets(detail) if tool in _SHELL_TOOLS else [detail]
+    return any(_is_skill_tree_path(target, root) for target in targets)
 
 
 def _is_doc_write(detail: str, ledger: Path, root: Path, tool: str) -> bool:

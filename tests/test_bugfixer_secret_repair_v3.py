@@ -367,6 +367,15 @@ def test_a_git_sha_in_a_record_is_not_a_secret(gate, tmp_path: Path) -> None:
     assert problems == [], problems
 
 
+def test_a_bare_hex_digest_in_a_record_is_still_a_secret(gate, tmp_path: Path) -> None:
+    """A commit exception must not turn an unexplained hex digest into an allowed secret."""
+    ledger = tmp_path / "TASK-1.md"
+    digest = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    ledger.write_text(f"### F3 — probe\n\nUnlabelled value {digest}.\n", encoding="utf-8")
+    problems = gate.secret_problems(ledger, ledger.read_text(encoding="utf-8"))
+    assert problems, "an unlabelled hex digest must remain protected"
+
+
 def test_a_secret_written_through_a_shell_command_is_found(gate, tmp_path: Path) -> None:
     """CR-21: the write form is scanned, the shell form is not.
 

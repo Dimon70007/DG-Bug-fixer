@@ -142,7 +142,7 @@ def test_editing_the_plugin_tree_is_refused_without_the_flag(gate, project: Path
         ledger=project, tool="write", args={"file_path": "skills/bug-fixer/hooks/bugfixer_gate.py"}
     )
     assert not verdict.allow
-    assert "Phase 1" in verdict.reason
+    assert "plugin tree" in verdict.reason
 
 
 def test_the_dev_plugin_flag_allows_the_plugin_tree(gate, project: Path) -> None:

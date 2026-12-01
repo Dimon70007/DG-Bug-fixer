@@ -1392,7 +1392,18 @@ easier to type.
 bugfixer state <ledger> status RUNNING
 ```
 
-This writes journal state; it does not rewrite the task file or disable safety checks. A new ordinary task remains marker-free.
+When more than one live task matches the contract, select the task explicitly before the next
+tool call:
+
+```bash
+bugfixer select path/to/active-task.md
+bugfixer doctor
+```
+
+The selector is project-local state. It overrides timestamp discovery for the gate, `doctor` and
+`sessionStart`; a missing, deleted, terminal or out-of-project selected ledger is an explicit
+error, not a fallback to another task. This writes selector state only; it does not rewrite the
+task file or disable safety checks. A new ordinary task remains marker-free.
 
 **`Phase gate: off` does not switch the gate off.** It removes exactly one rule: "production code is
 not edited in phases 0–3 and 5". Terminal statuses, the attempt limit, journal writing, the secret

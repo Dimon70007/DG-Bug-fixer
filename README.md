@@ -360,13 +360,22 @@ Two harness behaviours worth knowing before you rely on this:
 
 The gate contains no absolute path. It finds the ledger in this order:
 
-1. `--ledger` from the adapter, when one is configured;
-2. a ledger path in the hook payload, when the harness sends one;
-3. **the project contract** — `Task/bug file: tasks/TASK-*.md` — resolved from the hook's working
+1. the project-local selector written by `bugfixer select <path>`;
+2. `--ledger` from the adapter, when one is configured;
+3. a ledger path in the hook payload, when the harness sends one;
+4. **the project contract** — `Task/bug file: tasks/TASK-*.md` — resolved from the hook's working
    directory, newest match wins.
 
-So the same installed tree works on any machine. If the pattern matches two files that cannot be
-ordered, or matches nothing, the gate stays inert rather than attaching the run to a guessed bug.
+Use an explicit selector when several live tasks exist:
+
+```bash
+bugfixer select tasks/TASK-095-bugfixer-opt-in-phase-gate.md
+bugfixer doctor
+```
+
+The selector is checked before fallback discovery. A missing, deleted, terminal or
+out-of-project selected ledger is an explicit error rather than a silent switch to another task.
+So the same installed tree works on any machine without attaching work to a guessed bug.
 
 ### Verifying the install
 

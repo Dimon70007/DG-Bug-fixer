@@ -93,9 +93,10 @@ it: measured on a ledger `bugfixer new` produced, **one subtask costs about 3% m
 same work in one file, and **eight subtasks read about two thirds less**. A run told to split with no
 number in mind gets the cost without the saving.
 
-Validate the result with `bugfixer doctor`: it reads the file by the same rules the gate
-does, so a contract it accepts is one the gate can actually enforce. Two fields deserve a
-word, because both used to be wrong:
+Validate the result with the installed skill's `bin/bugfixer doctor` entry point: it reads the file
+by the same rules the gate does, so a contract it accepts is one the gate can actually enforce.
+The installer does not add a global `bugfixer` command or edit shell startup files. Two fields
+deserve a word, because both used to be wrong:
 
 - **`Test paths:`** is required, and it is *not* a fifth requirement. It is a detail of the
   full-suite point: `§1` forbids production edits before the cause is confirmed while
@@ -127,7 +128,7 @@ bug-fixer/
 │   └── invariant-matrix.json     # spec §13: which test holds each invariant, both ways
 ├── openclaw.plugin.json          # native OpenClaw manifest (skills alone run no hooks there)
 ├── bin/
-│   └── bugfixer                  # single entry point: `bugfixer doctor` / `init`
+│   └── bugfixer                  # local entry point: `bin/bugfixer doctor` / `init`
 ├── lib/
 │   └── bugfixer/
 │       ├── contract.py           # the contract schema: four §6 points, one reader
@@ -323,10 +324,12 @@ itself with no hook involved:
 | Claude Code | `CLAUDE.md` | one-line import `@AGENTS.md` |
 | Codex / OpenCode / OpenClaw | `AGENTS.md` | read from the repository root |
 
-The block is five lines: *run `bugfixer doctor` before the first edit, and a non-zero exit means
-initialise first (`references/init.md`)*. It names no test command and no ledger — those are the
-project's answers, held in the contract, and the check reads them. A copy in the rule would be a
-second place to keep in step, and the stale copy is the one the agent would trust.
+The block is short and runtime-first: *confirm that the installed bug-fixer runtime accepts the
+project contract before the first edit, and initialise when it does not*. The operator check is
+the installed skill's `bin/bugfixer doctor` entry point; a bare `bugfixer` command is not assumed
+to be on shell `PATH`. It names no test command and no ledger — those are the project's answers,
+held in the contract, and the check reads them. A copy in the rule would be a second place to keep
+in step, and the stale copy is the one the agent would trust.
 
 The rule is written into the **project**, not shipped inside the plugin bundle: Cursor downgrades
 `alwaysApply: true` for rules that come from a plugin to "agent decides" (confirmed vendor bug, no
@@ -366,21 +369,24 @@ The gate contains no absolute path. It finds the ledger in this order:
 4. **the project contract** — `Task/bug file: tasks/TASK-*.md` — resolved from the hook's working
    directory, newest match wins.
 
-Use an explicit selector when several live tasks exist:
+Use the installed CLI entry point for an explicit selector when several live tasks exist:
 
 ```bash
-bugfixer select tasks/TASK-095-bugfixer-opt-in-phase-gate.md
-bugfixer doctor
+<installed-skill-root>/bin/bugfixer select tasks/TASK-095-bugfixer-opt-in-phase-gate.md
+<installed-skill-root>/bin/bugfixer doctor
 ```
 
 The selector is checked before fallback discovery. A missing, deleted, terminal or
 out-of-project selected ledger is an explicit error rather than a silent switch to another task.
 So the same installed tree works on any machine without attaching work to a guessed bug.
 
+For a Cursor project install, `<installed-skill-root>` is
+`.cursor/skills/bug-fixer`. Other harness-specific locations are listed below.
+
 ### Verifying the install
 
 ```bash
-bugfixer hooks
+<installed-skill-root>/bin/bugfixer hooks
 ```
 
 It runs the gate against a synthetic deny first, then reports one row per harness:

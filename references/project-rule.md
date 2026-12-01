@@ -23,13 +23,14 @@ The block is deliberately short and imperative:
 
 | Requirement | Why |
 |---|---|
-| run `bugfixer doctor` before the first edit | it is the only thing that knows whether the contract, the ledger and the test command are usable |
+| confirm the installed bug-fixer runtime before the first edit; operators use the installed skill's `bin/bugfixer doctor` entry point | it is the only check that knows whether the contract, the ledger and the test command are usable |
 | a non-zero exit means initialise first (`references/init.md`), then work | an uninitialised project looks exactly like a working one until the gate refuses |
 | say plainly that the gate will refuse edits until the contract is confirmed | the refusal is predictable, not a malfunction |
 
-It names no path, no test command and no harness-specific syntax: those are the project's
-answers, held in the contract, and the check reads them. A rule that repeated them would be a
-second copy to keep in step — and the copy the agent trusts would be the stale one.
+It names no project-specific path, test command or harness-specific syntax: those are the
+project's answers, held in the contract, and the check reads them. The operator CLI is not added
+to shell `PATH`; a rule that repeated project-specific values would be a second copy to keep in
+step — and the copy the agent trusts would be the stale one.
 
 ## Where it lands
 

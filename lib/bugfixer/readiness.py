@@ -224,5 +224,6 @@ def message(readiness: Readiness) -> str:
 
     return (
         f"bug-fixer: the project is not ready — {reason}. The gate will refuse code edits. "
-        "Work through `references/init.md`, then `bugfixer doctor` until it exits `0`."
+        "Work through `references/init.md`, then verify with the installed skill's "
+        "`bin/bugfixer doctor` entry point until it exits `0`."
     )

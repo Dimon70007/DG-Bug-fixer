@@ -1974,7 +1974,7 @@ def discover_ledger(root: Path) -> Path | None:
         raise LedgerNotFoundError(
             f"{contract} declares a run but names no usable ledger. Add a line "
             "`Task/bug file: <path or glob>`, for example `Task/bug file: tasks/TASK-*.md`, "
-            "then run `bugfixer doctor` to confirm the gate can find it."
+            "then verify with the installed skill's `bin/bugfixer doctor` entry point."
         )
 
     try:

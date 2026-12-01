@@ -722,7 +722,7 @@
       ]
     },
     "39": {
-      "text": "**The template, the validator and the gate are one schema.** There are exactly four mandatory points (§6); `Test paths:` is a detail of point 2; a contract that passed `bugfixer doctor` must leave the gate operable",
+      "text": "**The template, the validator and the gate are one schema.** There are exactly four mandatory points (§6); `Test paths:` is a detail of point 2; a contract that passed the installed skill's `bin/bugfixer doctor` must leave the gate operable",
       "tests": [
         "contract_v1::test_the_required_points_are_the_four_of_the_spec",
         "contract_v1::test_test_paths_is_a_detail_of_the_full_suite_point",
@@ -778,7 +778,7 @@
       ]
     },
     "41": {
-      "text": "**The main initialisation channel is the project rules, not the hook.** `.cursor/rules/bug-fixer.mdc` (`alwaysApply`), a block in `AGENTS.md` / `CLAUDE.md`. The content is short and imperative: run `bugfixer doctor`, and on a non-zero code — step 0a. `sessionStart` is best-effort: `additional_context` is not delivered in Cursor, so no requirement depends on it",
+      "text": "**The main initialisation channel is the project rules, not the hook.** `.cursor/rules/bug-fixer.mdc` (`alwaysApply`), a block in `AGENTS.md` / `CLAUDE.md`. The content is short and imperative: confirm that the installed bug-fixer runtime accepts the project contract, and on a non-ready result — step 0a. The operator CLI is the installed skill's `bin/bugfixer doctor` entry point; a bare `bugfixer` command is not assumed to be on shell `PATH`. `sessionStart` is best-effort: `additional_context` is not delivered in Cursor, so no requirement depends on it",
       "tests": [
         "session_start_v3::test_a_ready_project_produces_no_message",
         "session_start_v3::test_no_contract_is_named_as_the_reason",
@@ -798,6 +798,7 @@
         "session_start_v3::test_install_writes_the_cursor_rule",
         "session_start_v3::test_install_writes_agents_md_for_codex",
         "session_start_v3::test_install_gives_claude_the_import_not_a_second_copy",
+        "session_start_v3::test_project_install_exposes_a_local_doctor_entrypoint",
         "session_start_v3::test_the_rule_mapping_exists_in_one_place",
         "session_start_v3::test_init_places_the_rule_so_a_plugin_only_install_is_initialised",
         "session_start_v3::test_init_twice_does_not_duplicate_the_rule",

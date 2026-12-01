@@ -20,9 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import bugfixer_helpers as jrnl
+import pytest
 
 _SKILL = jrnl.SKILL_DIR
 _HOOKS = jrnl.HOOKS
@@ -138,7 +137,8 @@ def test_no_contract_is_named_as_the_reason(readiness, tmp_path: Path) -> None:
     """§18.4 names "no contract" as one of the three things worth saying."""
     message = readiness.message(readiness.inspect(tmp_path))
     assert "bug-fixer.project.md" in message
-    assert "bugfixer doctor" in message
+    assert "bin/bugfixer doctor" in message
+    assert "run `bugfixer doctor`" not in message
 
 
 def test_an_unverified_contract_is_a_different_reason_from_a_missing_one(
@@ -401,7 +401,10 @@ def test_cursor_rule_file_is_written_with_always_apply(rules, tmp_path: Path) ->
     assert merged.action == "written"
     text = (tmp_path / rules.CURSOR_RULE_FILE).read_text(encoding="utf-8")
     assert "alwaysApply: true" in text
-    assert "bugfixer doctor" in text
+    assert "installed bug-fixer" in text
+    assert "runtime accepts" in text
+    assert "<installed-skill-root>/bin/bugfixer doctor" in text
+    assert "run `bugfixer doctor`" not in text
 
 
 def test_agents_block_is_appended_to_an_existing_file(rules, tmp_path: Path) -> None:
@@ -411,7 +414,9 @@ def test_agents_block_is_appended_to_an_existing_file(rules, tmp_path: Path) -> 
     rules.merge(path, rules.block())
     text = path.read_text(encoding="utf-8")
     assert "Our own rules." in text
-    assert "bugfixer doctor" in text
+    assert "installed bug-fixer" in text
+    assert "runtime accepts" in text
+    assert "<installed-skill-root>/bin/bugfixer doctor" in text
     assert text.count(rules.BEGIN) == 1
 
 
@@ -466,6 +471,7 @@ def test_the_rule_names_no_project_specific_value(rules) -> None:
     body = "\n".join(rules.BODY)
     for leaked in ("make test", "pytest", "tasks/TASK-", "tests/"):
         assert leaked not in body, f"the rule bakes in {leaked!r}, which lives in the contract"
+    assert "run `bugfixer doctor`" not in body
 
 
 # --- the installer writes and removes the rule ------------------------------
@@ -494,7 +500,9 @@ def test_install_writes_agents_md_for_codex(ready_project: Path) -> None:
     assert _install(ready_project, "codex").returncode == 0
     agents = ready_project / "AGENTS.md"
     assert agents.is_file()
-    assert "bugfixer doctor" in agents.read_text(encoding="utf-8")
+    agents_text = agents.read_text(encoding="utf-8")
+    assert "installed bug-fixer" in agents_text
+    assert "runtime accepts" in agents_text
 
 
 def test_install_gives_claude_the_import_not_a_second_copy(ready_project: Path) -> None:
@@ -503,8 +511,22 @@ def test_install_gives_claude_the_import_not_a_second_copy(ready_project: Path) 
     agents = (ready_project / "AGENTS.md").read_text(encoding="utf-8")
     claude = (ready_project / "CLAUDE.md").read_text(encoding="utf-8")
     assert "@AGENTS.md" in claude
-    assert "bugfixer doctor" in agents
-    assert "bugfixer doctor" not in claude, "the instruction was copied instead of imported"
+    assert "installed bug-fixer" in agents
+    assert "installed bug-fixer" not in claude, "the instruction was copied instead of imported"
+
+
+def test_project_install_exposes_a_local_doctor_entrypoint(ready_project: Path) -> None:
+    """The operator CLI is installed locally, not assumed to be on shell PATH."""
+    assert _install(ready_project).returncode == 0
+    cli = ready_project / ".cursor" / "skills" / "bug-fixer" / "bin" / "bugfixer"
+    assert cli.is_file()
+    result = subprocess.run(
+        [str(cli), "doctor", "--project", str(ready_project)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_uninstall_removes_the_rule(ready_project: Path) -> None:

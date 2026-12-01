@@ -762,7 +762,10 @@ def _seed_contract(plan: InstallPlan, *, dry_run: bool) -> None:
         return
     target = plan.project / CONTRACT_NAME
     if target.exists():
-        print(f"    keep {CONTRACT_NAME} (already present; edit it and run `bugfixer doctor`)")
+        print(
+            f"    keep {CONTRACT_NAME} "
+            "(already present; edit it and use the installed `bin/bugfixer doctor` entry point)"
+        )
         return
     print(f"    {'would write' if dry_run else 'write'} {CONTRACT_NAME} (fill in the `<…>` fields)")
     if dry_run:

@@ -5,10 +5,10 @@ first unauthorised write — but it denies late: by then the agent has read code
 a test command that may not exist. A rules file is read by the harness itself, with no hook and no
 delivery problem, so the same instruction arrives before the first edit.
 
-What the block says is deliberately short and static: *run `bugfixer doctor`, and a non-zero exit
-means initialise first*. It names no command, no path and no ledger, because those are the
-project's answers and live in the contract: a copy here would be a second place to keep in step,
-and the stale copy is the one the agent would trust.
+What the block says is deliberately short and static: *confirm the installed runtime accepts the
+contract, and initialise when it does not*. It names no project-specific command or ledger. The
+operator CLI is documented as the installed skill's ``bin/bugfixer doctor`` entry point, not as a
+global shell command that the installer must add to ``PATH``.
 
 **Merged, never overwritten.** `AGENTS.md` and `CLAUDE.md` almost always exist and belong to the
 project. The block carries a marker; a re-install replaces only what is between the markers, and
@@ -30,15 +30,17 @@ BEGIN: Final[str] = "<!-- bug-fixer:project-rule:begin — managed by the bug-fi
 #: block is a corrupt file, and appending a second copy would make it worse.
 END: Final[str] = "<!-- bug-fixer:project-rule:end -->"
 
-#: The instruction itself. Wording is the draft recorded in spec §18.3, kept verbatim so the rule
-#: and the norm cannot drift; the same text goes into `.mdc`, `AGENTS.md` and `CLAUDE.md`, because a
+#: The instruction itself. The same text goes into `.mdc`, `AGENTS.md` and `CLAUDE.md`, because a
 #: per-harness wording would be a per-harness judgement about the project's state. The text is
 #: English like the rest of the runtime text (ST-15); the chat follows the operator, the file does not.
 BODY: Final[tuple[str, ...]] = (
     "## bug-fixer",
     "",
-    "The project uses bug-fixer. Before the first code edit, run `bugfixer doctor` from the project",
-    "root. If the exit code is not `0`, initialise first via `references/init.md`, then work.",
+    "The project uses bug-fixer. Before the first code edit, confirm that the installed bug-fixer",
+    "runtime accepts this project's contract. If it reports that the project is not ready, initialise",
+    "first via `references/init.md`, then work. The operator check is the installed skill's",
+    "`<installed-skill-root>/bin/bugfixer doctor` entry point; a bare `bugfixer` command is not",
+    "assumed to be on shell `PATH`.",
     "Until the contract is verified the gate will refuse edits: that is an expected refusal, not a bug.",
 )
 

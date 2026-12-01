@@ -22,12 +22,11 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-
-import bugfixer_helpers as jrnl
-import pytest
+from typing import Final
 
 import bugfixer_helpers as helpers
-from typing import Final
+import bugfixer_helpers as jrnl
+import pytest
 
 _GATE = jrnl.HOOKS / "bugfixer_gate.py"
 
@@ -91,7 +90,7 @@ def test_a_contract_without_a_ledger_field_is_refused_loudly(tmp_path: Path) -> 
     assert payload["permission"] == "deny"
     message = payload["agent_message"]
     assert "Task/bug file" in message, message
-    assert "bugfixer doctor" in message, f"the refusal does not say how to fix it: {message}"
+    assert "bin/bugfixer doctor" in message, f"the refusal does not say how to fix it: {message}"
 
 
 def test_a_contract_whose_pattern_matches_nothing_is_refused_loudly(tmp_path: Path) -> None:

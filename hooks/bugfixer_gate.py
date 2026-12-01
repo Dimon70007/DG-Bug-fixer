@@ -4150,7 +4150,9 @@ def _decide(
 
     if status in {"DONE", "PARTIAL"}:
         return _deny(
-            _closed_run_refusal(status, changelog=_is_changelog_write(detail, tool)),
+            _closed_run_refusal(
+                status, changelog=_is_changelog_write(detail, tool, ledger)
+            ),
             verdict_of="terminal-status",
         )
     if status == "BLOCKED":
@@ -4228,7 +4230,7 @@ def _decide(
     # would be the wrong advice — the entry is written *after* a probe proved itself, in any phase.
     # In phase 4 there is no verdict yet to back the claim, so the judgement belongs to phase 5
     # (invariant 53): the file is written, and the check still applies when the run ends.
-    if _is_changelog_write(detail, tool) and not probe_phase:
+    if _is_changelog_write(detail, tool, ledger) and not probe_phase:
         problem = _changelog_problem(args, ledger)
         if problem:
             return _deny(problem, verdict_of="changelog-evidence")
@@ -4853,7 +4855,7 @@ def _is_doc_write(detail: str, ledger: Path, root: Path, tool: str) -> bool:
         return False
     for target in targets:
         cleaned = target.strip().strip("\"'`")
-        if Path(cleaned).name.upper() == CHANGELOG_NAME.upper():
+        if _is_project_changelog_target(cleaned, root):
             return False
         if not _matches_suffix(cleaned, _DOC_SUFFIXES):
             return False
@@ -4932,19 +4934,45 @@ def _raw_dump_paths(ledger: Path) -> list[Path]:
     return []
 
 
-def _is_changelog_write(detail: str, tool: str) -> bool:
+def _is_project_changelog_target(
+    target: str, root: Path, *, relative_to: Path | None = None
+) -> bool:
+    """Whether a target resolves to the root project's changelog."""
+    candidate = Path(target.strip().strip("\"'`"))
+    if not candidate.is_absolute():
+        candidate = (relative_to or root) / candidate
+    return _normalized(candidate) == _normalized(root / CHANGELOG_NAME)
+
+
+def _is_git_command(detail: str) -> bool:
+    """Whether a shell detail starts with git, allowing environment assignments."""
+    try:
+        tokens = shlex.split(detail)
+    except ValueError:
+        return False
+    while tokens and "=" in tokens[0] and not tokens[0].startswith("-"):
+        tokens.pop(0)
+    return bool(tokens) and Path(tokens[0]).name == "git"
+
+
+def _is_changelog_write(detail: str, tool: str, ledger: Path) -> bool:
     """Whether this call writes the project's `CHANGELOG.md`.
 
     Args:
         detail: Path or command from the classified call.
         tool: Lowercased tool name.
+        ledger: Ledger being enforced.
 
     Returns:
-        ``True`` when any target is the changelog.
+        ``True`` when a direct write targets the root project's changelog.
     """
+    if tool in _SHELL_TOOLS and _is_git_command(detail):
+        return False
+    root = _project_of(ledger)
     targets = _shell_write_targets(detail) if tool in _SHELL_TOOLS else [detail]
+    relative_to = Path.cwd() if tool in _SHELL_TOOLS else root
     return any(
-        Path(target.strip().strip("\"'`")).name.upper() == CHANGELOG_NAME.upper()
+        _is_project_changelog_target(target, root, relative_to=relative_to)
         for target in targets
     )
 

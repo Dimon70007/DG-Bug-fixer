@@ -152,6 +152,26 @@ def test_the_changelog_claim_is_not_judged_in_phase_4(gate, phase4: Path) -> Non
     assert verdict.allow, verdict.reason
 
 
+def test_git_conflict_resolution_can_update_a_nested_changelog(
+    gate, project: Path
+) -> None:
+    """Git rebase bookkeeping must not be treated as publishing the project changelog."""
+    project.write_text(
+        project.read_text(encoding="utf-8")
+        .replace("FAILING TEST: pytest -> 1 failed\n", "")
+        .replace("BASELINE: 5/5\n", ""),
+        encoding="utf-8",
+    )
+    submodule = project.parent / "atomic-llama-cpp-turboquant"
+    submodule.mkdir()
+    verdict = gate.decide(
+        ledger=project,
+        tool="shell",
+        args={"command": "git checkout --theirs CHANGELOG.md"},
+    )
+    assert verdict.allow, verdict.reason
+
+
 # --- what does not change ---------------------------------------------------
 
 

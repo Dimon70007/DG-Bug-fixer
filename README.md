@@ -201,7 +201,7 @@ one at the skill root, so the skill directory *is* the plugin:
 ```json
 {
   "name": "bug-fixer",
-  "version": "3.2.0",
+  "version": "3.4.0",
   "hooks": "./hooks/hooks-cursor.json"
 }
 ```
@@ -303,7 +303,7 @@ shape**, never the logic — so a fix in `bugfixer_gate.py` reaches all of them 
 | Cursor | `.cursor/skills/` | `.cursor/hooks.json` → `preToolUse` | `$CURSOR_PROJECT_DIR` |
 | Claude Code | `.claude/skills/` | `.claude/settings.json` → `PreToolUse` | `${CLAUDE_PROJECT_DIR}` |
 | Codex | `.agents/skills/` | `.codex/hooks.json` → `PreToolUse` | `git rev-parse --show-toplevel` (Codex documents no project variable) |
-| OpenCode | `.opencode/skills/` | `.opencode/plugin/bugfixer-gate.ts` (in-process `tool.execute.before`) | plugin gets `cwd` from the tool call |
+| OpenCode | `.opencode/skills/` | `.opencode/plugins/bugfixer-gate/index.ts` (V2 in-process `ctx.tool.hook("execute.before")`) | plugin resolves the gate from the project; `cwd` comes from the tool call |
 | OpenClaw | `<workspace>/skills/` | OpenClaw plugin `before_tool_call` | plugin gets `cwd`/`workdir` from the event |
 
 No path is baked in at install time. That is deliberate: an absolute path is correct on
@@ -448,6 +448,29 @@ OpenAI's current documentation lists `.agents/skills` for repo and user scope.
 The global path is `~/.config/opencode/skills`, **not** `~/.opencode/skills`; several
 third-party guides get this wrong. OpenCode also reads `.claude/skills` and `.agents/skills`
 in both scopes, so an install there works for OpenCode too.
+
+**The gate is wired for you.** A project install (`--target opencode`) also places the V2
+plugin at `.opencode/plugins/bugfixer-gate/index.ts` — the only directory OpenCode
+auto-discovers — and `--uninstall` removes it. No manifest edit and no manual copy:
+
+```bash
+./install.sh --target opencode --project ~/work/my-repo
+# then restart OpenCode: the plugin module is read when the server starts
+```
+
+- **V2 only, and at least 2.0.29.** Before 2.0.29 a thrown hook error is logged and the tool
+  call runs anyway; the plugin refuses to load there instead of pretending to guard.
+- **MCP tools.** OpenCode names them `<server>_<tool>` with no `mcp__` prefix, so the plugin
+  reads `ctx.mcp.list()` at setup and passes the declared server names to the gate. The gate
+  still refuses an undeclared name that merely looks like MCP, and still refuses a write
+  payload under a declared server.
+- **Code Mode.** `execute` is refused: its payload is JavaScript, so the gate cannot see what
+  it writes. Everything it can do is reachable through `shell`, which the gate can classify.
+- **Verifying.** `bugfixer hooks` reports one row per harness; the OpenCode row is a pass only
+  when the plugin is loaded, and loading happens at server start. Restart first, then check.
+
+A **home** install (`personal-opencode`) places the skill only: there is no project to attach
+the plugin to, so enforcement arrives with a project install.
 
 ### OpenClaw
 
@@ -631,7 +654,8 @@ hooks/
 ├── cursor.hooks.json        # template -> .cursor/hooks.json
 ├── claude.settings.json     # template -> .claude/settings.json
 ├── codex.hooks.json         # template -> .codex/hooks.json
-├── opencode-plugin.ts       # -> .opencode/plugin/bugfixer-gate.ts
+├── opencode/index.ts        # V2 plugin -> .opencode/plugins/bugfixer-gate/index.ts
+├── opencode-plugin.ts       # V1 plugin, kept for OpenCode 1.x (not installed by default)
 └── openclaw-plugin.ts       # OpenClaw plugin entry
 ```
 
@@ -642,7 +666,7 @@ hooks/
 | Cursor | `preToolUse` + `failClosed: true` | yes | tool hooks **do** fire in subagents, but the payload carries no `agent_id`; `sessionStart` is absent in cloud agents |
 | Claude Code | `PreToolUse` + `onFailure: block` | yes | **contested** — the hooks reference says they run in subagents with `agent_id`; [#88441](https://github.com/anthropics/claude-code/issues/88441) reports otherwise. Do not claim it without naming the version |
 | Codex | `PreToolUse` (must be **trusted**; a changed definition is skipped until re-trusted) | yes | not documented |
-| OpenCode | `tool.execute.before` → `throw` | yes | **no** — see [#5894](https://github.com/anomalyco/opencode/issues/5894) |
+| OpenCode | V2 `ctx.tool.hook("execute.before")` → `throw` | yes | **no** — see [#5894](https://github.com/anomalyco/opencode/issues/5894) |
 | OpenClaw | `before_tool_call` → `{ block: true }` | yes | unknown — `spawn_agent` is gateable, the child's own calls are undocumented |
 
 Read that table before trusting it. For the full nine-column matrix — per-harness hook shapes,

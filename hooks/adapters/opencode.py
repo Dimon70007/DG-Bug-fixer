@@ -1,10 +1,12 @@
-"""OpenCode: no session-context channel, so the adapter refuses instead of inventing one.
+"""OpenCode: the shipped plugin has no session-context channel, so the adapter refuses.
 
-OpenCode plugins intercept tool calls in-process (`tool.execute.before` in
+OpenCode V1 plugins intercept tool calls in-process (`tool.execute.before` in
 `hooks/opencode-plugin.ts`) and throw to block. They have **no** hook that injects text into the
-session, so there is nothing to lay a status message into. Returning ``{}`` would be
-indistinguishable from "the project is ready", which is why this raises: the caller can then skip
-the hook for this harness instead of reporting a clean run of nothing.
+session. V2 adds `ctx.session.hook("prompt")`, which rewrites an admitted prompt (measured on
+2.4.3), but the V2 plugin this skill ships registers only the tool gate — so there is still
+nothing to lay a status message into. Returning ``{}`` would be indistinguishable from "the
+project is ready", which is why this raises: the caller can then skip the hook for this harness
+instead of reporting a clean run of nothing.
 
 The project rule still reaches the agent here — OpenCode reads `AGENTS.md` (falling back to
 `CLAUDE.md`), and that is invariant 41's main channel. This adapter exists so the five harness
@@ -23,8 +25,9 @@ HARNESS: Final[str] = "opencode"
 
 #: Why there is no response, quoted in the refusal so the reason travels with the failure.
 REASON: Final[str] = (
-    "OpenCode has no session-context hook: its plugins block tool calls, they do not inject text. "
-    "The project rule in AGENTS.md carries the instruction instead (spec §18.3)."
+    "OpenCode has no session-context channel in the shipped plugin: V1 has no such hook, and "
+    'V2\'s `ctx.session.hook("prompt")` is not registered by the gate plugin. The project rule in '
+    "AGENTS.md carries the instruction instead (spec §18.3)."
 )
 
 

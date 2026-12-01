@@ -460,6 +460,14 @@ _PROJECT_HOOK_FILES: Final[dict[str, tuple[Path, str]]] = {
     "codex": (Path(".codex") / "hooks.json", "codex.hooks.json"),
 }
 
+#: OpenCode V2 does not read a hook file: it auto-discovers plugin modules under
+#: ``.opencode/plugins/<id>/``. The source lives in the skill so one gate serves every harness;
+#: the installer copies it out because the directory is the only thing OpenCode looks at.
+_OPENCODE_PLUGIN_SOURCE: Final[Path] = Path("hooks") / "opencode" / "index.ts"
+_OPENCODE_PLUGIN_REL: Final[Path] = (
+    Path(".opencode") / "plugins" / "bugfixer-gate" / "index.ts"
+)
+
 
 def _gate_wrapper(plan: InstallPlan) -> Path:
     """Path to the installed wrapper script for one plan.
@@ -610,11 +618,61 @@ def _write_project_hooks(plan: InstallPlan, *, dry_run: bool) -> None:
             _merge_hook_file(plan.project / relative, rendered, marker, dry_run=dry_run)
             written += 1
 
+    if plan.target == "opencode":
+        written += _write_opencode_plugin(plan, dry_run=dry_run)
+
     if written == 0:
         print(
             f"    no hook file for target {plan.target!r}: the wrapper was installed, but the "
-            "gate is not wired for it (supported: cursor, claude, codex)"
+            "gate is not wired for it (supported: cursor, claude, codex, opencode)"
         )
+
+
+def _write_opencode_plugin(plan: InstallPlan, *, dry_run: bool) -> int:
+    """Place the V2 plugin where OpenCode auto-discovers it.
+
+    A plugin left in the skill tree is inert: OpenCode reads ``.opencode/plugins/<id>/`` and
+    nowhere else. So the installer copies the module out, and removal deletes that copy — a
+    plugin pointing at a deleted gate refuses every call, which is the same failure the hook
+    marker exists to prevent.
+
+    Args:
+        plan: Target descriptor; only a project plan has a plugin directory.
+        dry_run: When true, report the action without writing.
+
+    Returns:
+        ``1`` when a plugin was (or would be) placed, ``0`` when the source is missing.
+    """
+    if plan.project is None:
+        return 0
+
+    source = SKILL_DIR / _OPENCODE_PLUGIN_SOURCE
+    target = plan.project / _OPENCODE_PLUGIN_REL
+    if not source.is_file():
+        print(
+            f"    {_OPENCODE_PLUGIN_SOURCE} is missing from the skill: the gate cannot be wired",
+            file=sys.stderr,
+        )
+        return 0
+
+    if dry_run:
+        print(f"    would write {target} (V2 plugin: the gate)")
+        return 1
+
+    # Only directories this install creates are clamped; an existing `.opencode` belongs to the
+    # project and keeps whatever mode its owner chose (repo rule 5.9 applies to what we write).
+    created: list[Path] = []
+    probe = target.parent
+    while not probe.exists() and probe != plan.project:
+        created.append(probe)
+        probe = probe.parent
+
+    _ensure_dir(target.parent)
+    _copy_file(source, target)
+    for directory in created:
+        os.chmod(directory, _DIR_MODE)
+    print(f"    write {target} (V2 plugin: the gate)")
+    return 1
 
 
 def _write_project_rules(plan: InstallPlan, *, dry_run: bool) -> None:
@@ -762,6 +820,26 @@ def _strip_hook_entries(hook_file: Path, marker: str, *, dry_run: bool) -> bool:
     return True
 
 
+def _prune_empty_parents(path: Path, *, stop: Path) -> None:
+    """Remove directories this install left empty, stopping at the project root.
+
+    A removed plugin must not leave ``.opencode/plugins/bugfixer-gate/`` behind: OpenCode would
+    load an empty module directory and report a broken plugin. The walk stops at ``stop`` so a
+    project's own parent directories are never touched.
+
+    Args:
+        path: Deepest directory to try.
+        stop: Directory that is never removed.
+    """
+    probe = path
+    while probe != stop and stop in probe.parents:
+        try:
+            probe.rmdir()
+        except OSError:
+            return
+        probe = probe.parent
+
+
 def uninstall(plan: InstallPlan, *, dry_run: bool) -> int:
     """Remove an installed skill and every hook entry that points at it.
 
@@ -788,6 +866,17 @@ def uninstall(plan: InstallPlan, *, dry_run: bool) -> int:
         removed += 1
     else:
         print("    skill directory not present")
+
+    if plan.project is not None and plan.target == "opencode":
+        plugin_dir = plan.project / _OPENCODE_PLUGIN_REL.parent
+        if plugin_dir.is_dir():
+            print(f"    {'would remove' if dry_run else 'remove'} {plugin_dir}")
+            if not dry_run:
+                shutil.rmtree(plugin_dir)
+                _prune_empty_parents(plugin_dir.parent, stop=plan.project)
+            removed += 1
+        else:
+            print("    plugin directory not present")
 
     if plan.project is not None:
         for relative, _ in _PROJECT_HOOK_FILES.values():
@@ -851,9 +940,8 @@ RELOAD_ADVICE: Final[dict[str, str]] = {
     "claude": "start a new Claude Code session — hooks and rules are read at session start",
     "codex": "start a new Codex session, and re-trust the hook if Codex asks — a changed hook "
     "definition is skipped until it is trusted again",
-    "opencode": "restart OpenCode so the skill is reloaded — the gate is NOT wired for this target "
-    "(it needs `.opencode/plugin/bugfixer-gate.ts`, which the installer does not place), so the "
-    "plugin protects nothing here until that file exists",
+    "opencode": "restart OpenCode so the plugin module is reloaded — the gate is wired by "
+    "`.opencode/plugins/bugfixer-gate/`, and a changed module is read when the server starts",
     "openclaw": "restart the OpenClaw gateway so the skill is reloaded — the gate is NOT wired for "
     "this target (it needs the OpenClaw plugin entry, which the installer does not place)",
 }

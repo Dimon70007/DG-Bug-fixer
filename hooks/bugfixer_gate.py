@@ -28,7 +28,7 @@ import shlex
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Final, NoReturn
+from typing import Any, Final, NoReturn, Sequence
 
 # The hooks directory is not a package: the gate is executed by path from a
 # harness, so its own directory must be importable for the sibling scanner.
@@ -946,6 +946,10 @@ _SAFE_TOOLS: Final[frozenset[str]] = frozenset(
         "think",
         "ask",
         "askquestion",
+        # OpenCode's native skill loader: the payload is `{"id": …}`, which names neither a place
+        # nor a command, so the name is the only evidence — and loading a skill reads a `SKILL.md`
+        # into the conversation. It cannot write a project file (TASK-079.6).
+        "skill",
     }
 )
 
@@ -954,6 +958,46 @@ _SAFE_TOOLS: Final[frozenset[str]] = frozenset(
 #: An MCP tool is a read as far as the filesystem is concerned: it cannot write a project file,
 #: so it is allowed during a run. Refusing it denied phase 3 its only search channel.
 _MCP_PREFIXES: Final[tuple[str, ...]] = ("mcp:", "mcp__")
+
+
+def _declared_mcp_servers(event: dict[str, Any]) -> tuple[str, ...]:
+    """MCP server names the harness declared for this call.
+
+    OpenCode names an MCP tool ``<server>_<tool>`` with no ``mcp__`` prefix (measured 2.4.3:
+    ``agent-search_health``), so a prefix rule cannot recognise it without knowing the servers.
+    The V2 plugin reads them from OpenCode and states them in the payload; the gate treats that
+    statement as configuration, not as a guess.
+
+    Args:
+        event: Hook payload.
+
+    Returns:
+        Lowercased server names, or ``()`` when the harness declared none.
+    """
+    raw = event.get("mcp_servers")
+    if not isinstance(raw, list):
+        return ()
+    return tuple(
+        value.strip().lower()
+        for value in raw
+        if isinstance(value, str) and value.strip()
+    )
+
+
+def _is_mcp_tool(tool: str, servers: Sequence[str]) -> bool:
+    """Whether ``tool`` is an MCP tool of one of the declared servers.
+
+    The separator is required: ``agent-searchx_health`` is not a tool of ``agent-search``, and a
+    bare ``startswith(server)`` would make a typo in a server name an allow.
+
+    Args:
+        tool: Lowercased tool name.
+        servers: Declared MCP server names.
+
+    Returns:
+        True when the name is ``<declared server>_<tool>``.
+    """
+    return any(tool.startswith(f"{server}_") for server in servers)
 #: Ledger line that opts a non-bug-fix run (tooling, refactor) out of the Phase-1
 #: write ban. Anchored: a ledger describing the marker must not satisfy it.
 _PHASE_GATE_OFF_RE: Final[re.Pattern[str]] = re.compile(
@@ -1595,7 +1639,9 @@ def _privilege_refusal(program: str) -> str:
     )
 
 
-def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
+def _is_write_attempt(
+    tool: str, args: dict[str, Any], *, mcp_servers: Sequence[str] = ()
+) -> tuple[bool, str]:
     """Classify a tool call as a write or not.
 
     Four answers, because "not a write" and "I cannot tell" are different:
@@ -1637,7 +1683,7 @@ def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
     # it is never evidence against a payload that says "write this here".
     inner = _unwrap_proxy(tool, args)
     if inner is not None:
-        return _is_write_attempt(inner[0], inner[1])
+        return _is_write_attempt(inner[0], inner[1], mcp_servers=mcp_servers)
     shape = _payload_shape(args)
     if shape == "command":
         command = _shell_command(args)
@@ -1646,7 +1692,7 @@ def _is_write_attempt(tool: str, args: dict[str, Any]) -> tuple[bool, str]:
         return True, _target_path(args)
     if tool in _WRITE_TOOLS:
         return True, _target_path(args)
-    if tool in _SAFE_TOOLS or tool.startswith(_MCP_PREFIXES):
+    if tool in _SAFE_TOOLS or tool.startswith(_MCP_PREFIXES) or _is_mcp_tool(tool, mcp_servers):
         return False, ""
     if shape == "read":
         return False, ""
@@ -3825,6 +3871,7 @@ def decide(
     tool: str,
     args: dict[str, Any],
     dev_plugin: bool = False,
+    mcp_servers: Sequence[str] = (),
 ) -> Verdict:
     """Decide whether a tool call is allowed, and record a refusal.
 
@@ -3839,11 +3886,20 @@ def decide(
         args: Tool arguments.
         dev_plugin: Allow edits to the plugin's own skill tree. Set only from the explicit
             `--dev-plugin` flag: a run that can rewrite its guard has no guard (invariant 47).
+        mcp_servers: MCP server names the harness declared for this call. OpenCode names an MCP
+            tool ``<server>_<tool>``, so without this statement the gate cannot tell it from an
+            unknown tool (TASK-079.6).
 
     Returns:
         The verdict for this call.
     """
-    verdict = _decide(ledger=ledger, tool=tool, args=args, dev_plugin=dev_plugin)
+    verdict = _decide(
+        ledger=ledger,
+        tool=tool,
+        args=args,
+        dev_plugin=dev_plugin,
+        mcp_servers=mcp_servers,
+    )
     if ledger is not None and verdict.allow:
         # TASK-092 ST-1: commit LIMIT_REACHED→phase 5 only after allow. Recording inside
         # `_decide` before later `_deny` paths left the journal ahead of a refused write.
@@ -3896,6 +3952,7 @@ def _decide(
     tool: str,
     args: dict[str, Any],
     dev_plugin: bool = False,
+    mcp_servers: Sequence[str] = (),
 ) -> Verdict:
     """Decide whether a tool call is allowed.
 
@@ -3904,6 +3961,7 @@ def _decide(
         tool: Lowercased tool name.
         args: Tool arguments.
         dev_plugin: Allow edits to the plugin's own skill tree (invariant 47).
+        mcp_servers: MCP server names the harness declared for this call (TASK-079.6).
 
     Returns:
         The verdict for this call.
@@ -3942,7 +4000,7 @@ def _decide(
             return _deny(_privilege_refusal(escalated), verdict_of="privilege-escalation")
 
     try:
-        is_write, detail = _is_write_attempt(tool, args)
+        is_write, detail = _is_write_attempt(tool, args, mcp_servers=mcp_servers)
     except UnknownToolError as exc:
         # An active run plus a call the gate cannot classify is a wiring defect,
         # not a read. Deny so the operator sees it on the first call.
@@ -5589,7 +5647,13 @@ def main(argv: list[str] | None = None) -> int:
         # The message already ends with what to do; appending a generic "fill it in" would fit
         # placeholders and mislead here, where the field is filled and the project is the problem.
         _fail_closed(contract_problems[0].rstrip())
-    verdict = decide(ledger=ledger, tool=tool, args=tool_args, dev_plugin=args.dev_plugin)
+    verdict = decide(
+        ledger=ledger,
+        tool=tool,
+        args=tool_args,
+        dev_plugin=args.dev_plugin,
+        mcp_servers=_declared_mcp_servers(event),
+    )
     _emit(verdict)
     return EXIT_ALLOW if verdict.allow else EXIT_DENY
 

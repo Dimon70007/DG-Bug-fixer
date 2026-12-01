@@ -1334,6 +1334,23 @@
         "mirror_v3::test_brief_report_is_required_before_next_subtask_can_be_published",
         "invariant_matrix_v3::test_task_092_ownership_is_explicit_and_unique"
       ]
+    },
+    "TASK-079.6 (OpenCode V2: native skill loader, `<server>_<tool>` MCP names, Code Mode)": {
+      "tests": [
+        "opencode_v3::test_a_skill_load_is_allowed",
+        "opencode_v3::test_a_skill_load_with_a_write_payload_is_still_a_write",
+        "opencode_v3::test_a_declared_mcp_tool_with_no_arguments_is_allowed",
+        "opencode_v3::test_an_undeclared_name_that_looks_like_mcp_still_fails_closed",
+        "opencode_v3::test_a_declared_mcp_tool_with_a_write_payload_is_still_a_write",
+        "opencode_v3::test_the_server_prefix_needs_a_separator",
+        "opencode_v3::test_code_mode_stays_refused",
+        "opencode_v3::test_the_cli_reads_the_declared_servers_from_the_event",
+        "opencode_v3::test_the_cli_without_the_declaration_keeps_failing_closed",
+        "deploy_v3::test_the_opencode_target_places_the_v2_plugin",
+        "deploy_v3::test_the_opencode_target_no_longer_reports_an_unwired_gate",
+        "deploy_v3::test_uninstall_removes_the_v2_plugin",
+        "deploy_v3::test_the_installed_plugin_is_readable_only_by_its_owner_and_group"
+      ]
     }
   }
 }

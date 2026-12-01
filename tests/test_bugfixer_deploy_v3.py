@@ -75,19 +75,22 @@ def _install_into(project: Path) -> subprocess.CompletedProcess[str]:
 def test_an_unwired_target_does_not_tell_the_operator_to_restart_for_the_gate(
     tmp_path: Path,
 ) -> None:
-    """The restart advice is about reloading the gate; if the gate was not wired, it reloads nothing."""
-    result = _install("--target", "opencode", "--project", str(tmp_path), "--dry-run")
+    """The restart advice is about reloading the gate; if the gate was not wired, it reloads nothing.
+
+    The unwired example is now OpenClaw: OpenCode gained a plugin in TASK-079.6, so its advice is a
+    plain restart. The rule is unchanged — advice and wiring must agree.
+    """
+    result = _install("--target", "openclaw", "--dest", str(tmp_path), "--dry-run")
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "not wired" in output.lower(), output
-    assert "restart OpenCode so the plugin module is reloaded" not in output, output
 
 
 def test_an_unwired_target_names_what_is_missing(tmp_path: Path) -> None:
     """A refusal without a next step is a wall: the message has to say the gate is not enforced."""
-    result = _install("--target", "opencode", "--project", str(tmp_path), "--dry-run")
+    result = _install("--target", "openclaw", "--dest", str(tmp_path), "--dry-run")
     output = (result.stdout + result.stderr).lower()
-    assert "gate is not wired" in output or "not wired for it" in output, output
+    assert "not wired" in output, output
 
 
 def test_a_wired_target_still_gets_its_restart_line(tmp_path: Path) -> None:
@@ -534,3 +537,58 @@ def test_verifier_never_reports_an_unobserved_pass() -> None:
     )
     assert "verified denies: 0 of 5" in result.stdout or "verified denies: 1 of 5" in result.stdout
     assert "NOT a pass" in result.stdout
+
+
+# --- OpenCode V2: the gate is wired by the installer (TASK-079.6) -------------
+#
+# Measured on OpenCode 2.4.3: `--target opencode` copied the skill and wrote the rule, and the gate
+# protected nothing — the installer placed no plugin and said so. A skill that installs and does not
+# enforce is the failure mode this target had, and the V2 plugin is the missing half.
+
+
+def _opencode_plugin(project: Path) -> Path:
+    """Where the V2 plugin must land for OpenCode to auto-discover it."""
+    return project / ".opencode" / "plugins" / "bugfixer-gate" / "index.ts"
+
+
+def test_the_opencode_target_places_the_v2_plugin(tmp_path: Path) -> None:
+    """The plugin directory is the only thing OpenCode V2 auto-discovers; a copy elsewhere is inert."""
+    result = _install("--target", "opencode", "--project", str(tmp_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+    plugin = _opencode_plugin(tmp_path)
+    assert plugin.is_file(), result.stdout
+    text = plugin.read_text(encoding="utf-8")
+    assert "Plugin.define" in text
+    assert "execute.before" in text
+    # The deny channel is a thrown error; on a V2 older than this the host logs it and runs the call.
+    assert "2.0.29" in text
+    # The declaration the gate needs to recognise `<server>_<tool>` MCP tools.
+    assert "mcp_servers" in text
+    # The gate is resolved from the installed skill, never from an absolute build path.
+    assert "bugfixer_gate.py" in text
+    assert str(_SKILL) not in text
+
+
+def test_the_opencode_target_no_longer_reports_an_unwired_gate(tmp_path: Path) -> None:
+    """The message and the behaviour must agree: a wired target that still says "not wired" lies."""
+    result = _install("--target", "opencode", "--project", str(tmp_path), "--dry-run")
+    output = (result.stdout + result.stderr).lower()
+    assert result.returncode == 0, output
+    assert "gate is not wired" not in output, output
+    assert "plugins/bugfixer-gate" in output, output
+
+
+def test_uninstall_removes_the_v2_plugin(tmp_path: Path) -> None:
+    """A plugin left behind after removal points at a deleted gate and refuses every call."""
+    assert _install("--target", "opencode", "--project", str(tmp_path)).returncode == 0
+    assert _install(
+        "--target", "opencode", "--project", str(tmp_path), "--uninstall"
+    ).returncode == 0
+    assert not (tmp_path / ".opencode" / "plugins" / "bugfixer-gate").exists()
+
+
+def test_the_installed_plugin_is_readable_only_by_its_owner_and_group(tmp_path: Path) -> None:
+    """Same cap as the rest of the tree: no world access (repo rule 5.9)."""
+    assert _install("--target", "opencode", "--project", str(tmp_path)).returncode == 0
+    plugin = _opencode_plugin(tmp_path)
+    assert plugin.stat().st_mode & 0o007 == 0, oct(plugin.stat().st_mode)

@@ -44,7 +44,8 @@ CONTRACT = (
 )
 
 LEDGER = (
-    "## Task\nfix\n\n## Clarifications\nQ: a  A: b\nQ: c  A: d\nQ: e  A: f\n\n"
+    "## Task\nfix\n\nPhase gate: on\n\n"
+    "## Clarifications\nQ: a  A: b\nQ: c  A: d\nQ: e  A: f\n\n"
     "FAILING TEST: pytest -> 1 failed\nBASELINE: 5/5\n"
 )
 

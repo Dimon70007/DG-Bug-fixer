@@ -281,7 +281,7 @@ def test_init_finds_the_ledger_directory_whatever_it_is_called(
     directory.mkdir(parents=True)
     # A task file makes the directory a ledger rather than a namesake: `spec/tasks/` in a docs
     # tree and `tasks/` at the root are only distinguishable by what they hold.
-    (directory / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (directory / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
     text = (tmp_path / "bug-fixer.project.md").read_text(encoding="utf-8")
     ledger = text.split("Task/bug file:")[1].splitlines()[0]
@@ -399,7 +399,7 @@ def test_doctor_refuses_a_contract_that_was_never_verified(
     (tmp_path / "pyproject.toml").write_text("[tool.pytest]\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tasks").mkdir()
-    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
 
     result = _run_cli("doctor", "--project", str(tmp_path), home=empty_home)
@@ -420,7 +420,7 @@ def test_gate_refuses_work_until_the_contract_is_verified(
     (tmp_path / "pyproject.toml").write_text("[tool.pytest]\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tasks").mkdir()
-    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
 
     result = _run_gate(_WRITE, tmp_path)
@@ -435,7 +435,7 @@ def test_verifying_the_contract_opens_the_gate(tmp_path: Path, empty_home: Path)
     (tmp_path / "pyproject.toml").write_text("[tool.pytest]\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tasks").mkdir()
-    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
 
     contract = tmp_path / "bug-fixer.project.md"
@@ -456,7 +456,7 @@ def test_writing_the_marker_itself_is_never_refused(tmp_path: Path, empty_home: 
     (tmp_path / "pyproject.toml").write_text("[tool.pytest]\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tasks").mkdir()
-    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
 
     result = _run_gate(
@@ -475,7 +475,7 @@ def test_a_missing_marker_counts_as_unverified(tmp_path: Path, empty_home: Path)
     )
     tasks = tmp_path / "tasks"
     tasks.mkdir()
-    (tasks / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tasks / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     result = _run_gate(_WRITE, tmp_path)
     assert result.returncode == 2
     message = json.loads(result.stdout)["agent_message"].lower()
@@ -575,7 +575,7 @@ def test_gate_refuses_work_in_a_project_with_no_suite(tmp_path: Path, empty_home
     _no_suite_contract(tmp_path)
     tasks = tmp_path / "tasks"
     tasks.mkdir()
-    (tasks / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tasks / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     result = _run_gate(_WRITE, tmp_path)
     assert result.returncode == 2
     message = json.loads(result.stdout)["agent_message"]
@@ -593,7 +593,7 @@ def test_a_refused_run_records_the_problem_for_the_user(
     _no_suite_contract(tmp_path)
     tasks = tmp_path / "tasks"
     tasks.mkdir()
-    (tasks / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tasks / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     result = _run_gate(_WRITE, tmp_path)
     message = json.loads(result.stdout)["agent_message"]
     assert len(message) > 200, f"the refusal is too short to explain anything: {message}"
@@ -692,7 +692,7 @@ def test_a_detected_contract_is_usable_after_one_confirmation(
     (tmp_path / "pyproject.toml").write_text("[tool.pytest]\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tasks").mkdir()
-    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nfix\n", encoding="utf-8")
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nfix\n\nPhase gate: on\n", encoding="utf-8")
 
     assert _run_cli("init", "--project", str(tmp_path), home=empty_home).returncode == 0
 
@@ -768,7 +768,7 @@ def test_the_gate_refuses_a_contract_with_placeholders(tmp_path: Path, empty_hom
         encoding="utf-8",
     )
     (tmp_path / "tasks").mkdir()
-    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tmp_path / "tasks" / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     result = _run_gate(_WRITE, tmp_path)
     assert result.returncode == 2
     message = json.loads(result.stdout)["agent_message"]
@@ -784,7 +784,7 @@ def test_a_completed_contract_lets_the_gate_work_normally(tmp_path: Path, empty_
     )
     tasks = tmp_path / "tasks"
     tasks.mkdir()
-    (tasks / "TASK-1.md").write_text("## Task\nx\n", encoding="utf-8")
+    (tasks / "TASK-1.md").write_text("## Task\nx\n\nPhase gate: on\n", encoding="utf-8")
     result = _run_gate(_WRITE, tmp_path)
     assert result.returncode == 2
     # A real rule, not the contract check: phase 1 forbids production edits.

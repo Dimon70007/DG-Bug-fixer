@@ -86,7 +86,7 @@ def _gate_selftest(tmp: Path) -> tuple[bool, str]:
     """
     (tmp / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     ledger = tmp / "TASK-000.md"
-    ledger.write_text("## Iteration 1\n", encoding="utf-8")
+    ledger.write_text("## Iteration 1\n\nPhase gate: on\n", encoding="utf-8")
 
     payload = json.dumps({"tool_name": "write", "tool_input": {"file_path": "src/main.py"}})
     result = subprocess.run(

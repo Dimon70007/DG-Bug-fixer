@@ -1175,6 +1175,14 @@
         "emergency_switch_v3::test_the_documentation_explains_the_switch_and_its_two_ways_out"
       ]
     },
+    "TASK-095 (phase gate activation)": {
+      "tests": [
+        "gate::test_phase_gate_marker_matrix",
+        "gate::test_absent_phase_marker_allows_an_ordinary_production_write",
+        "gate::test_explicit_on_denies_a_bugfix_production_write",
+        "gate::test_absent_marker_on_a_bugfix_ledger_is_reported_explicitly"
+      ]
+    },
     "§0 (fail closed: unclear is not 'no')": {
       "tests": [
         "gate::test_phase1_allows_reads",

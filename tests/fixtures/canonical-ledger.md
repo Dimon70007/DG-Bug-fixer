@@ -7,6 +7,7 @@ Q: What does correct behaviour look like?  A: a read right after a write — the
 Q: Which test will you use?  A: test_cache_ttl + test_no_duplicates
 
 ## Iteration 1
+Phase gate: on
 
 ### F1 — baseline
 | Field | Value |

@@ -153,7 +153,9 @@ def _scratch(project: Path) -> Path:
     (project / "app").mkdir()
     (project / "bug-fixer.project.md").write_text(_CONTRACT, encoding="utf-8")
     (project / "tasks" / "TASK-700.md").write_text(
-        "## Task\nThe cache returns a stale value after an overwrite.\n", encoding="utf-8"
+        "## Task\nThe cache returns a stale value after an overwrite.\n\n"
+        "Phase gate: on\n",
+        encoding="utf-8",
     )
     (project / "app" / "service.py").write_text("def read():\n    return 1\n", encoding="utf-8")
     return project
@@ -250,7 +252,7 @@ def test_the_whole_run_from_doctor_to_done(tmp_path: Path) -> None:
     )
     _append(
         project,
-        "\n## Iteration 1\n\n"
+        "\nPhase gate: on\n\n## Iteration 1\n\n"
         "### F1 — baseline\n"
         "| Field | Value |\n|---|---|\n| Kind | research |\n| Scope | task |\n"
         "| Responds to | — |\n| Supersedes | — |\n| Iteration | 1 |\n"

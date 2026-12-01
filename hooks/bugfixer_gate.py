@@ -998,8 +998,11 @@ def _is_mcp_tool(tool: str, servers: Sequence[str]) -> bool:
         True when the name is ``<declared server>_<tool>``.
     """
     return any(tool.startswith(f"{server}_") for server in servers)
-#: Ledger line that opts a non-bug-fix run (tooling, refactor) out of the Phase-1
-#: write ban. Anchored: a ledger describing the marker must not satisfy it.
+#: Ledger lines that select the phase-gate mode. Anchored: a ledger describing a
+#: marker must not satisfy either selector.
+_PHASE_GATE_ON_RE: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t>*_-]{0,8}Phase gate:[ \t]*on\b", re.MULTILINE | re.IGNORECASE
+)
 _PHASE_GATE_OFF_RE: Final[re.Pattern[str]] = re.compile(
     r"^[ \t>*_-]{0,8}Phase gate:[ \t]*off\b", re.MULTILINE | re.IGNORECASE
 )
@@ -3549,6 +3552,16 @@ def _phase_ban_refusal(phase: int, ledger_text: str | LedgerTexts) -> str:
     )
 
 
+def _phase_gate_activation_refusal(phase: int) -> str:
+    """Explain why a bug-fix ledger must explicitly activate the phase gate."""
+    return (
+        f"Phase {phase} forbids production-code changes because this ledger contains bug-fix "
+        "markers but no whole-line `Phase gate: on`. "
+        "Add that marker before editing production code; ordinary tooling/configuration tasks "
+        "may omit the marker."
+    )
+
+
 def _writes_the_ledger(ledger: Path, args: dict[str, Any]) -> bool:
     """Whether this call addresses the ledger itself, rather than some other file.
 
@@ -4140,8 +4153,14 @@ def _decide(
             "artefacts you listed and start a new run when they arrive.",
             verdict_of="terminal-status",
         )
-    # LIMIT_REACHED no longer blanket-denies: after the atomic advance the run is in phase 5
-    # and phase-5 rules decide what is writable (report yes, code no).
+    if status == "LIMIT_REACHED" and _is_code_write(
+        detail, ledger, tool, dev_plugin=dev_plugin
+    ):
+        return _deny(
+            "This run reached the attempt limit. Write the phase-5 report or start a new run; "
+            "production-code changes are not allowed.",
+            verdict_of="terminal-status",
+        )
 
     # Invariant 3: at ``A = 10`` the only correct next action is ``LIMIT_REACHED``. This is
     # checked before the phase-4 marker rules, because a refused cap is not an instruction
@@ -4210,9 +4229,17 @@ def _decide(
         # The claim is backed by evidence, so the phase ban does not apply to this file.
         return Verdict(allow=True)
 
-    if phase != 4 and phase_gate_enabled(text) and _is_code_write(
-        detail, ledger, tool, dev_plugin=dev_plugin
+    code_write = _is_code_write(detail, ledger, tool, dev_plugin=dev_plugin)
+    if (
+        code_write
+        and phase != 4
+        and not phase_gate_enabled(text)
+        and _PHASE_GATE_OFF_RE.search(_joined(text)) is None
+        and not is_tooling_ledger(text)
     ):
+        return _deny(_phase_gate_activation_refusal(phase), verdict_of="phase-ban")
+
+    if phase != 4 and phase_gate_enabled(text) and code_write:
         return _deny(_phase_ban_refusal(phase, run), verdict_of="phase-ban")
 
     # Invariant 27 (the edit is attributable to a named hypothesis) and §4 (markers are whole lines)
@@ -4443,18 +4470,16 @@ def _is_record_file(path: Path, ledger: Path) -> bool:
 def phase_gate_enabled(ledger_text: str) -> bool:
     """Whether the Phase-1 write ban applies to this ledger.
 
-    Tooling tasks (building the guard itself, refactors) are not bug-fix runs, so
-    the Phase-1 "tests only" rule would lock them out of their own files. They opt
-    out with an anchored `Phase gate: off` line. The ban is on by default: an
-    opt-out has to be written deliberately, in a line someone can grep.
+    Only an anchored ``Phase gate: on`` line activates the ban. Missing and legacy
+    ``off`` markers leave ordinary/tooling tasks writable.
 
     Args:
         ledger_text: Full ledger contents.
 
     Returns:
-        ``False`` only when the ledger opts out.
+        ``True`` only when the ledger explicitly opts in.
     """
-    return _PHASE_GATE_OFF_RE.search(ledger_text) is None
+    return _PHASE_GATE_ON_RE.search(ledger_text) is not None
 
 
 def _addresses_ledger(detail: str, ledger: Path) -> bool:

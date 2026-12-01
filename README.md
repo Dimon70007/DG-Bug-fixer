@@ -719,28 +719,33 @@ number for an agent to edit, which is what the old `.bugfixer.json` sidecar allo
 A phase pair with two meanings (`4→3`) **requires** `--edge`: the gate refuses to guess which
 one you meant, because they differ in verdict, proof and what happens next.
 
-### Turning the gate off
+### Phase-gate activation and legacy compatibility
 
-Two exits, for two different situations. Pick by **what you are editing**, not by what is
+The phase prohibition is opt-in per ledger. Pick the marker by the kind of run, not by what is
 shorter to type.
 
 | Situation | How | What stays in force |
 |---|---|---|
 | Developing the plugin itself, with its own gate installed in that repository | `--dev-plugin` on the gate (`bugfixer gate --dev-plugin`, or the flag in the hook command) | everything else: project-code edits, caps, statuses, secrets |
-| The ledger is a **tooling task** (refactor, build script), not a bug-fix run | a `Phase gate: off` line, on its own line, in the task file | everything else, including terminal statuses and caps |
+| The ledger is an actual bug-fix run | a `Phase gate: on` line, on its own line, in the task file | the phase prohibition plus all independent checks |
+| The ledger is an ordinary configuration, migration, or tooling task | no phase-gate marker | project boundary, secret scan, statuses, journal, and attempt limits |
+| An existing ledger still carries the compatibility marker | a `Phase gate: off` line, on its own line, in the task file | everything except the phase prohibition |
 
-**`Phase gate: off` does not disable the gate.** It removes exactly one rule — "phases 0–3 and 5
-may not edit production code". Terminal statuses, the attempt cap, the journal, the secret scan and
+**`Phase gate: on` is required for a bug-fix ledger.** A ledger that already has `FAILING TEST:`,
+`BASELINE:`, an `Attempt <k> consumed` line, or a `### H<n>` hypothesis but lacks `on` receives an
+explicit activation refusal for production writes. It must not silently run unprotected.
+
+**`Phase gate: off` is compatibility-only.** It removes exactly one rule — "phases 0–3 and 5 may
+not edit production code". Terminal statuses, the attempt cap, the journal, the secret scan and
 the project boundary still apply (`test_the_switch_does_not_disable_the_gate` and its neighbours).
 The line has to be a whole line: prose that *mentions* the switch does not trip it, because markers
-are read from the start of a line. Case does not matter.
+are read from the start of a line. Case does not matter. New ordinary ledgers must not add `off`.
 
-**And the switch is not what lets phase 1 record its results.** The task file is writable in every
-phase without it (invariant 31) — `## Phase 1 results`, `FAILING TEST:`, `BASELINE:`, the
+**A marker is not what lets phase 1 record its results.** The task file is writable in every
+phase (invariant 31) — `## Phase 1 results`, `FAILING TEST:`, `BASELINE:`, the
 clarifications, a `### H<n>` — and so are the tests phase 1 exists to write and any `*.md` document
-(invariant 46). The switch buys one thing: editing **production source** during phase 1, which is what
-a tooling task does. Adding it to a bug-fix ledger removes a guard the run is supposed to have, so do
-not reach for it to save a baseline: that write is allowed either way
+(invariant 46). A missing marker is therefore safe for ordinary tasks and is refused explicitly for a
+bug-fix ledger; `off` buys only the compatibility exception for production source
 (`probes/st7_phase1_writes.py`, `probes/st7_phase_gate_off.py`).
 
 **What the switch does not fix.** A defect in the gate itself — an unknown tool name, a broken

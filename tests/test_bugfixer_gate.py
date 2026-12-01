@@ -54,7 +54,7 @@ def project(tmp_path: Path) -> Path:
         "# contract\n\nTest paths: tests/, pkg/tests/\n", encoding="utf-8"
     )
     ledger = tmp_path / "TASK-999.md"
-    ledger.write_text("# Bug\n\n## Iteration 1\n", encoding="utf-8")
+    ledger.write_text("# Bug\n\nPhase gate: on\n\nPhase gate: on\n\n## Iteration 1\n", encoding="utf-8")
     return ledger
 
 
@@ -66,6 +66,46 @@ def _verdict(gate, ledger: Path | None, tool: str, args: dict[str, object]):
 # --- decision matrix ---------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("marker", "enabled"),
+    (("Phase gate: on\n", True), ("", False), ("Phase gate: off\n", False)),
+)
+def test_phase_gate_marker_matrix(gate, marker: str, enabled: bool) -> None:
+    """Only the explicit ``on`` marker activates the phase gate."""
+    assert gate.phase_gate_enabled(f"# Task\n\n{marker}") is enabled
+
+
+def test_absent_phase_marker_allows_an_ordinary_production_write(
+    gate, project: Path
+) -> None:
+    """An ordinary tooling task does not need a compatibility opt-out marker."""
+    project.write_text("# Configuration task\n\n", encoding="utf-8")
+    verdict = _verdict(gate, project, "write", {"file_path": "src/main.py"})
+    assert verdict.allow, verdict.reason
+
+
+def test_explicit_on_denies_a_bugfix_production_write(gate, project: Path) -> None:
+    """A bug-fix ledger opts into the phase-1 production-write prohibition."""
+    project.write_text("# Bug\n\nPhase gate: on\n", encoding="utf-8")
+    verdict = _verdict(gate, project, "write", {"file_path": "src/main.py"})
+    assert not verdict.allow
+    assert "Phase 1" in verdict.reason
+
+
+def test_absent_marker_on_a_bugfix_ledger_is_reported_explicitly(
+    gate, project: Path
+) -> None:
+    """A reproduced bug cannot silently run without the protective gate."""
+    project.write_text(
+        "# Bug\n\nFAILING TEST: pytest tests/x.py -> 1 failed\n"
+        "BASELINE: 1/2 green\n",
+        encoding="utf-8",
+    )
+    verdict = _verdict(gate, project, "write", {"file_path": "src/main.py"})
+    assert not verdict.allow
+    assert "Phase gate: on" in verdict.reason
+
+
 def test_phase1_allows_test_writes(gate, project: Path) -> None:
     """Phase 1 exists to write tests; blocking that would make the skill unusable."""
     verdict = _verdict(gate, project, "write", {"file_path": "tests/test_new.py"})
@@ -74,6 +114,7 @@ def test_phase1_allows_test_writes(gate, project: Path) -> None:
 
 def test_phase1_denies_production_writes(gate, project: Path) -> None:
     """The core prohibition: no production change before the cause is confirmed."""
+    project.write_text("# Bug\n\nPhase gate: on\n", encoding="utf-8")
     verdict = _verdict(gate, project, "write", {"file_path": "src/main.py"})
     assert not verdict.allow
     assert "Phase 1" in verdict.reason
@@ -105,7 +146,7 @@ def test_attempt_cap_denies_writes(gate, project: Path) -> None:
     """The cap is ``A`` = 10 probes that reached a code change, not iteration headings.
 
     The spec replaced the 2.1 ``N``/``M`` counters with `A`/`R<h>` (§8, §16): a counter counted
-    from ``## Iteration N`` headings belongs to the scheme that no longer exists. Asserting the
+    from ``Phase gate: on\n\n## Iteration N`` headings belongs to the scheme that no longer exists. Asserting the
     old marker would keep a dead rule green.
     """
     attempts = "".join(f"Attempt {n} consumed\n" for n in range(1, 11))
@@ -120,7 +161,8 @@ def test_below_the_attempt_cap_allows_phase4_writes(gate, project: Path) -> None
     """Nine probes with an active hypothesis still permit the tenth."""
     attempts = "".join(f"Attempt {n} consumed\n" for n in range(1, 10))
     project.write_text(
-        "## Task\nfix\n\nWorking on: H1\n\n### H1 — claim\n| Rank | 1 |\n" + attempts,
+        "## Task\nfix\n\nPhase gate: on\n\nWorking on: H1\n\n"
+        "### H1 — claim\n| Rank | 1 |\n" + attempts,
         encoding="utf-8",
     )
     jrnl.set_phase(project, 4)
@@ -130,7 +172,9 @@ def test_below_the_attempt_cap_allows_phase4_writes(gate, project: Path) -> None
 def test_phase4_allows_production_writes_with_an_active_hypothesis(gate, project: Path) -> None:
     """Phase 4 is the only phase where an edit is legal, and it must stay legal."""
     project.write_text(
-        "## Iteration 9\n\nWorking on: H1\n\n### H1 — claim\n| Rank | 1 |\n", encoding="utf-8"
+        "Phase gate: on\n\n## Iteration 9\n\nPhase gate: on\n\nWorking on: H1\n\n"
+        "### H1 — claim\n| Rank | 1 |\n",
+        encoding="utf-8",
     )
     jrnl.set_phase(project, 4)
     assert _verdict(gate, project, "write", {"file_path": "src/x.py"}).allow
@@ -138,7 +182,7 @@ def test_phase4_allows_production_writes_with_an_active_hypothesis(gate, project
 
 def test_phase3_denies_production_writes(gate, project: Path) -> None:
     """Research collects evidence; an edit there is a probe without a hypothesis."""
-    project.write_text("## Iteration 2\n\nWorking on: H1\n", encoding="utf-8")
+    project.write_text("Phase gate: on\n\n## Iteration 2\n\nPhase gate: on\n\nWorking on: H1\n", encoding="utf-8")
     jrnl.set_phase(project, 3)
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
     assert not verdict.allow
@@ -154,7 +198,7 @@ def test_phase4_allows_a_write_without_an_active_hypothesis(gate, project: Path)
     measurement that 0 of 101 refusals happened in phase 4 — the cost was all in phase 1 — and by the
     wish that a probe run should not be blocked by bookkeeping.
     """
-    project.write_text("## Iteration 2\n", encoding="utf-8")
+    project.write_text("Phase gate: on\n\n## Iteration 2\n", encoding="utf-8")
     jrnl.set_phase(project, 4)
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
     assert verdict.allow, verdict.reason
@@ -162,7 +206,10 @@ def test_phase4_allows_a_write_without_an_active_hypothesis(gate, project: Path)
 
 def test_phase4_allows_a_write_naming_a_missing_hypothesis(gate, project: Path) -> None:
     """A marker pointing nowhere is a bookkeeping error, not a reason to refuse the probe."""
-    project.write_text("## Iteration 2\n\nWorking on: H9\n\n### H1 — claim\n", encoding="utf-8")
+    project.write_text(
+        "Phase gate: on\n\n## Iteration 2\n\nPhase gate: on\n\nWorking on: H9\n\n### H1 — claim\n",
+        encoding="utf-8",
+    )
     jrnl.set_phase(project, 4)
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
     assert verdict.allow, verdict.reason
@@ -175,7 +222,8 @@ def test_phase4_allows_a_table_form_attempt(gate, project: Path) -> None:
     punctuation in the phase that exists to test a cause.
     """
     project.write_text(
-        "## Iteration 2\n\nWorking on: H1\n\n### H1 — claim\n| Attempt | 3 consumed |\n",
+        "Phase gate: on\n\n## Iteration 2\n\nPhase gate: on\n\nWorking on: H1\n\n"
+        "### H1 — claim\n| Attempt | 3 consumed |\n",
         encoding="utf-8",
     )
     jrnl.set_phase(project, 4)
@@ -185,7 +233,7 @@ def test_phase4_allows_a_table_form_attempt(gate, project: Path) -> None:
 
 def test_blocked_status_denies_even_test_writes(gate, project: Path) -> None:
     """A blocked run must ask the user, not keep editing."""
-    project.write_text("## Iteration 2\n\nSTATUS: BLOCKED\n", encoding="utf-8")
+    project.write_text("Phase gate: on\n\n## Iteration 2\n\nSTATUS: BLOCKED\n", encoding="utf-8")
     verdict = _verdict(gate, project, "write", {"file_path": "tests/a.py"})
     assert not verdict.allow
     assert "BLOCKED" in verdict.reason
@@ -193,13 +241,13 @@ def test_blocked_status_denies_even_test_writes(gate, project: Path) -> None:
 
 def test_done_status_denies_writes(gate, project: Path) -> None:
     """A finished run must not be reopened by accident."""
-    project.write_text("## Iteration 1\n\nSTATUS: DONE\n", encoding="utf-8")
+    project.write_text("Phase gate: on\n\n## Iteration 1\n\nSTATUS: DONE\n", encoding="utf-8")
     assert not _verdict(gate, project, "write", {"file_path": "tests/a.py"}).allow
 
 
 def test_status_mentioned_in_prose_is_not_a_status(gate) -> None:
     """A rules table saying "STATUS: BLOCKED" must not block the task forever."""
-    text = "| guard | writes `STATUS: BLOCKED` on the 10th pass |\n## Iteration 1\n"
+    text = "| guard | writes `STATUS: BLOCKED` on the 10th pass |\nPhase gate: on\n\n## Iteration 1\n"
     assert gate.read_status(text) == "RUNNING"
 
 
@@ -210,7 +258,7 @@ def test_partial_is_terminal_for_the_automaton(gate, project: Path) -> None:
     is a new ledger that reads this one. Letting writes continue would silently
     finish work nobody is tracking.
     """
-    project.write_text("## Iteration 2\n\nSTATUS: PARTIAL\n", encoding="utf-8")
+    project.write_text("Phase gate: on\n\n## Iteration 2\n\nSTATUS: PARTIAL\n", encoding="utf-8")
     jrnl.set_phase(project, 2)
     assert gate.read_status(project.read_text(encoding="utf-8")) == "PARTIAL"
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
@@ -225,7 +273,9 @@ def test_limit_reached_denies_writes(gate, project: Path) -> None:
     recording evidence — so this assertion targets ``src/``, not ``tests/``.
     """
     project.write_text(
-        "## Task\nx\n\nSTATUS: LIMIT_REACHED\n\n## Report\nИтог: cap reached\n", encoding="utf-8"
+        "## Task\nx\n\nPhase gate: on\n\nSTATUS: LIMIT_REACHED\n"
+        "\n## Report\nИтог: cap reached\n",
+        encoding="utf-8",
     )
     jrnl.set_phase(project, 5, status="LIMIT_REACHED")
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
@@ -235,7 +285,7 @@ def test_limit_reached_denies_writes(gate, project: Path) -> None:
 
 def test_unknown_status_is_denied_not_read_as_running(gate, project: Path) -> None:
     """Invariant 15: a status the gate cannot read is not "probably RUNNING"."""
-    project.write_text("## Iteration 1\n\nSTATUS: PROBABLY_FINE\n", encoding="utf-8")
+    project.write_text("Phase gate: on\n\n## Iteration 1\n\nSTATUS: PROBABLY_FINE\n", encoding="utf-8")
     verdict = _verdict(gate, project, "write", {"file_path": "src/x.py"})
     assert not verdict.allow
     assert "not one of" in verdict.reason
@@ -291,7 +341,7 @@ def test_the_gate_reads_only_the_project_contract(gate, tmp_path: Path) -> None:
     it is installed, so the second layout is gone.
     """
     ledger = tmp_path / "T.md"
-    ledger.write_text("## Iteration 1\n", encoding="utf-8")
+    ledger.write_text("Phase gate: on\n\n## Iteration 1\n", encoding="utf-8")
     stray = tmp_path / "skills" / "some-skill" / "references"
     stray.mkdir(parents=True)
     (stray / "repo-contract.md").write_text("Test paths: tests/\n", encoding="utf-8")
@@ -351,7 +401,7 @@ def test_the_task_file_is_recognised_below_the_project_root(gate, tmp_path: Path
     (tmp_path / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     ledger = tmp_path / "tasks" / "TASK-999.md"
     ledger.parent.mkdir()
-    ledger.write_text("## Iteration 1\n", encoding="utf-8")
+    ledger.write_text("Phase gate: on\n\n## Iteration 1\n", encoding="utf-8")
     _set_phase(ledger, 3)
     verdict = _verdict(gate, ledger, "write", {"file_path": "tasks/TASK-999.md"})
     assert verdict.allow, verdict.reason
@@ -414,7 +464,7 @@ def test_corrupt_sidecar_denies(gate, project: Path) -> None:
 def test_missing_test_paths_denies(gate, tmp_path: Path) -> None:
     """Without a contract the gate cannot prove a write is a test edit."""
     ledger = tmp_path / "T.md"
-    ledger.write_text("## Iteration 1\n", encoding="utf-8")
+    ledger.write_text("Phase gate: on\n\n## Iteration 1\n", encoding="utf-8")
     with pytest.raises(SystemExit):
         _verdict(gate, ledger, "write", {"file_path": "tests/a.py"})
 
@@ -482,7 +532,7 @@ def test_invalid_stdin_json_denies_instead_of_allowing(tmp_path: Path) -> None:
     """
     (tmp_path / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     ledger = tmp_path / "T.md"
-    ledger.write_text("## Iteration 1\n", encoding="utf-8")
+    ledger.write_text("Phase gate: on\n\n## Iteration 1\n", encoding="utf-8")
 
     result = subprocess.run(
         [sys.executable, str(_GATE), "--ledger", str(ledger)],

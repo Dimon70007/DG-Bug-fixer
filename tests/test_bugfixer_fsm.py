@@ -966,11 +966,11 @@ def test_phase_gate_off_allows_tooling_ledgers(tmp_path: Path) -> None:
     (tmp_path / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     ledger = tmp_path / "T.md"
 
-    ledger.write_text("## Iteration 1\n", encoding="utf-8")
+    ledger.write_text("Phase gate: on\n\n## Iteration 1\n", encoding="utf-8")
     on = _gate({"tool_name": "write", "tool_input": {"file_path": "src/a.py"}}, ledger)
     assert on["permission"] == "deny"
 
-    ledger.write_text("## Iteration 1\n\nPhase gate: off\n", encoding="utf-8")
+    ledger.write_text("Phase gate: off\n\n## Iteration 1\n", encoding="utf-8")
     off = _gate({"tool_name": "write", "tool_input": {"file_path": "src/a.py"}}, ledger)
     assert off["permission"] == "allow"
 
@@ -979,7 +979,7 @@ def test_phase_gate_off_does_not_unlock_a_terminal_status(tmp_path: Path) -> Non
     """The opt-out covers Phase 1 only; BLOCKED and DONE still stop everything."""
     (tmp_path / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     ledger = tmp_path / "T.md"
-    ledger.write_text("## Iteration 1\nPhase gate: off\nSTATUS: BLOCKED\n", encoding="utf-8")
+    ledger.write_text("Phase gate: off\n\n## Iteration 1\nSTATUS: BLOCKED\n", encoding="utf-8")
     verdict = _gate({"tool_name": "write", "tool_input": {"file_path": "src/a.py"}}, ledger)
     assert verdict["permission"] == "deny"
 
@@ -989,7 +989,7 @@ def test_phase_gate_off_in_prose_is_not_an_opt_out(tmp_path: Path) -> None:
     (tmp_path / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     ledger = tmp_path / "T.md"
     ledger.write_text(
-        "## Iteration 1\nTooling ledgers record `Phase gate: off` on their own line.\n",
+        "Phase gate: on\n\n## Iteration 1\nTooling ledgers record `Phase gate: off` on their own line.\n",
         encoding="utf-8",
     )
     verdict = _gate({"tool_name": "write", "tool_input": {"file_path": "src/a.py"}}, ledger)

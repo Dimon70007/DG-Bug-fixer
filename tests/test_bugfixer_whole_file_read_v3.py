@@ -25,7 +25,9 @@ def test_whole_file_read_of_large_file_is_refused_naming_bugfixer_read(tmp_path:
     gate = _load()
     (tmp_path / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     ledger = tmp_path / "T.md"
-    ledger.write_text("STATUS: RUNNING\n\n## Task\nx\n", encoding="utf-8")
+    ledger.write_text(
+        "STATUS: RUNNING\n\n## Task\nx\n\nPhase gate: on\n", encoding="utf-8"
+    )
     big = tmp_path / "big.py"
     big.write_text("\n".join(f"line_{i} = {i}" for i in range(gate.WHOLE_FILE_LINE_CAP + 5)) + "\n")
     verdict = gate.decide(

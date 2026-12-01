@@ -280,7 +280,7 @@ def test_a_template_shaped_contract_leaves_the_gate_active(tmp_path: Path) -> No
     tasks = tmp_path / "tasks"
     tasks.mkdir()
     ledger = tasks / "TASK-100.md"
-    ledger.write_text("## Task\nfix\n", encoding="utf-8")
+    ledger.write_text("## Task\nfix\n\nPhase gate: on\n", encoding="utf-8")
 
     gate = _load("bugfixer_gate_contract_v1", jrnl.HOOKS / "bugfixer_gate.py")
     found = gate.discover_ledger(tmp_path)

@@ -46,7 +46,7 @@ def phase4(project: Path) -> Path:
     text = project.read_text(encoding="utf-8")
     project.write_text(
         text
-        + "\n## Iteration 1\n\nWorking on: H0\n\n### H0 — the cache is not invalidated\n\n"
+        + "\nPhase gate: on\n\n## Iteration 1\n\nWorking on: H0\n\n### H0 — the cache is not invalidated\n\n"
         "| Field | Value |\n|---|---|\n| Rank | 1 |\n| Status | derived |\n"
         "| Proposed | F1 |\n| Origin | logs |\n| Mechanism | stale entry |\n"
         "| Prediction | stale reads |\n| Discriminator | new read after write |\n\n"

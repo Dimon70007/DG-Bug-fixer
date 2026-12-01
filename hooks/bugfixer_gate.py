@@ -1984,9 +1984,15 @@ def discover_ledger(root: Path) -> Path | None:
         )
     # A retired ledger is not a run (F33): marking it retired touches the file, so without this
     # filter the act of closing a task promotes it to the file the gate polices.
-    live = [
-        path for path in files if not ledger_is_retired(path.read_text(encoding="utf-8", errors="replace"))
-    ]
+    terminal = {"DONE", "PARTIAL", "LIMIT_REACHED", "BLOCKED"}
+    live: list[Path] = []
+    for path in files:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if ledger_is_retired(text):
+            continue
+        if effective_status(path, text) in terminal:
+            continue
+        live.append(path)
     if not live:
         raise LedgerNotFoundError(
             f"every file matching `{pattern}` declares itself retired ({len(files)} file(s)), so "

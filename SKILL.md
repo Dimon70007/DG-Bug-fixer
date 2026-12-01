@@ -1386,6 +1386,14 @@ easier to type.
 | Developing **the plugin itself**, the gate installed into its own repository | the `--dev-plugin` flag (or `bugfixer gate --dev-plugin`) | everything else: the ban on editing project code, limits, statuses, secrets |
 | The ledger is **not a bug fix** but an instrumental task (refactoring, a build script) | the line `Phase gate: off` on its own line in the task file | everything else, including terminal statuses and limits |
 
+**Active ledger selection.** Automatic discovery ignores ledgers whose effective status is `DONE`, `PARTIAL`, `LIMIT_REACHED` or `BLOCKED`, so an ordinary task is not attached to a completed bug-fix run. If the selected run was closed before its remaining work was handed off, reopen it through the state CLI:
+
+```bash
+bugfixer state <ledger> status RUNNING
+```
+
+This writes journal state; it does not rewrite the task file or disable safety checks. A new ordinary task remains marker-free.
+
 **`Phase gate: off` does not switch the gate off.** It removes exactly one rule: "production code is
 not edited in phases 0–3 and 5". Terminal statuses, the attempt limit, journal writing, the secret
 scan and the project boundaries keep working — the switch does not disable them, and that is pinned

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -323,6 +324,57 @@ def test_mirror_subtask_links_resolve_beside_main(tmp_path: Path) -> None:
         assert target.is_file(), f"link does not resolve: {link} -> {target}"
     assert ledger_texts.task_directory(result.main) == result.main.parent
     assert ledger_texts.record_files(result.main) == list(result.subtasks)
+
+
+def test_mirror_materializes_numeric_declared_subtasks_and_preserves_status(
+    tmp_path: Path,
+) -> None:
+    """TASK-095 ST-5: existing numeric subtask rows become separate mirrored files."""
+    (tmp_path / "bug-fixer.project.md").write_text(
+        "Test paths: tests/\n", encoding="utf-8"
+    )
+    user = tmp_path / "TASK-096-fixture.md"
+    user.write_text(
+        "# TASK-096 fixture\n\n"
+        "## Task\n\noperator words\n\n"
+        "## Subtasks\n\n"
+        "| # | Subtask | Status |\n"
+        "|---|---|---|\n"
+        "| 096.1 | first runtime | ❌ rejected |\n"
+        "| 096.2 | second runtime | ⬜ open |\n",
+        encoding="utf-8",
+    )
+
+    result = mirror.build_mirror(user, project=tmp_path)
+
+    assert len(result.subtasks) == 2
+    assert all(path.is_file() for path in result.subtasks)
+    main_text = result.main.read_text(encoding="utf-8")
+    assert "❌ rejected" in main_text
+    assert "⬜ open" in main_text
+    for path in result.subtasks:
+        assert path.name in main_text
+        assert (result.main.parent / path.name).is_file()
+
+
+def test_mirrored_subtask_status_update_is_visible_to_state_cli(tmp_path: Path) -> None:
+    """TASK-095 ST-5: changing the mirrored row updates the gate's subtask status."""
+    user = _fixture_ledger(tmp_path)
+    result = mirror.build_mirror(user, project=tmp_path)
+    result.main.write_text(
+        result.main.read_text(encoding="utf-8").replace("⬜ open", "✅ done"),
+        encoding="utf-8",
+    )
+
+    completed = subprocess.run(
+        [sys.executable, str(PLUGIN / "hooks" / "bugfixer_gate_state.py"), str(result.main), "subtasks"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.count("closed") == 3
 
 
 def test_discovery_prefers_mirror_main_when_present(tmp_path: Path) -> None:

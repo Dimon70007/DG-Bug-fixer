@@ -109,7 +109,12 @@ def subtask_file_name(index: int, title: str) -> str:
 
 
 def main_task_text(
-    *, title: str, description: str, subtasks: tuple[str, ...], ledger: Path
+    *,
+    title: str,
+    description: str,
+    subtasks: tuple[str, ...],
+    ledger: Path,
+    subtask_statuses: tuple[str, ...] | None = None,
 ) -> str:
     """Render the main task: the four parts, with the subtask table already filled in.
 
@@ -120,6 +125,8 @@ def main_task_text(
         subtasks: One-line titles, in the order they are to be worked on.
         ledger: The main task's path, which decides the directory the table links into. It is not derived
             from `title`: the sub-files live beside the ledger, under the task number.
+        subtask_statuses: Existing status cells to preserve when mirroring an operator task. New ledgers
+            omit this argument and start every subtask as open.
 
     Returns:
         The file's contents.
@@ -139,7 +146,11 @@ def main_task_text(
                 if same_dir
                 else f"{folder.name}/{subtask_file_name(index, subtask)}"
             ),
-            status=OPEN,
+            status=(
+                subtask_statuses[index - 1]
+                if subtask_statuses is not None and index - 1 < len(subtask_statuses)
+                else OPEN
+            ),
         )
         for index, subtask in enumerate(subtasks, start=1)
     )

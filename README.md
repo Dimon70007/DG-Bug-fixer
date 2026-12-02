@@ -88,6 +88,10 @@ bugfixer new <ledger> --title "..." --description "..." --subtask "..." --subtas
 existing file is never replaced: a ledger is a run's history. Omit every `--subtask` for a task you
 have not divided yet — the gate reads an empty table as one text.
 
+Mirroring also repairs older task tables with numeric IDs such as `096.1`: every declared row becomes
+a stable `ST-<n>-<slug>.md` beside `main.md`, and its status marker is retained in the mirrored table.
+The original task file remains unchanged.
+
 **How many subtasks is your decision, not a default.** Every economics number of the split depends on
 it: measured on a ledger `bugfixer new` produced, **one subtask costs about 3% more per open** than the
 same work in one file, and **eight subtasks read about two thirds less**. A run told to split with no

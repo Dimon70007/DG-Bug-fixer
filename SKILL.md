@@ -964,6 +964,11 @@ such prefix). Subtask file names are `ST-<n>-<slug>.md` from `ledger.subtask_fil
 bare `ST-1.md` unless the title has no usable characters. The Subtasks table in `main.md` links to
 those files **in the same directory** as `main.md`.
 
+When mirroring an older task whose subtask IDs are numeric (for example `096.1`), `bugfixer mirror`
+normalizes the rows to the stable `ST-<n>` IDs used by the mirror files and preserves each source
+status marker in `main.md`. The generated links and the status table are therefore usable without
+opening the original monolithic task.
+
 After that command:
 
 1. **`<ledger>` for every `bugfixer state` / `bugfixer read` / `advance` is**

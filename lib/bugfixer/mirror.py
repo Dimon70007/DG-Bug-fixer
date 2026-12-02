@@ -30,8 +30,14 @@ EXIT_GONE: Final[int] = 4
 EXIT_REFUSED: Final[int] = 2
 
 _SUBTASK_ROW_RE: Final[re.Pattern[str]] = re.compile(
-    r"^\|\s*(ST-[\w.]+)\s*\|\s*([^|]+?)\s*\|",
+    r"^\|[^\n]*\|$",
     re.MULTILINE,
+)
+_SUBTASK_ID_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:ST-[\w.]+|\d+(?:\.\d+)*)$",
+)
+_SUBTASK_MARKER_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:✅|⚠️|⬜|🔄|⏭|❌)(?:\s|$)",
 )
 _TITLE_RE: Final[re.Pattern[str]] = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 _TASK_SECTION_RE: Final[re.Pattern[str]] = re.compile(
@@ -99,11 +105,23 @@ def _project_of(user_file: Path) -> Path:
     return user_file.parent
 
 
-def _parse_subtasks(text: str) -> list[tuple[str, str]]:
-    """Return ``(ST-k, title)`` rows from the user's subtask table."""
-    found: list[tuple[str, str]] = []
+def _parse_subtasks(text: str) -> list[tuple[str, str, str]]:
+    """Return ``(id, title, status)`` rows from the user's subtask table."""
+    found: list[tuple[str, str, str]] = []
     for match in _SUBTASK_ROW_RE.finditer(text):
-        found.append((match.group(1).strip(), match.group(2).strip()))
+        cells = [cell.strip() for cell in match.group(0).strip().strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        subtask_id = cells[0].strip("*").strip()
+        if not _SUBTASK_ID_RE.fullmatch(subtask_id):
+            continue
+        status = next(
+            (cell for cell in reversed(cells[2:]) if _SUBTASK_MARKER_RE.match(cell)),
+            "",
+        )
+        if not status:
+            continue
+        found.append((subtask_id, cells[1].strip(), status))
     return found
 
 
@@ -168,7 +186,8 @@ def build_mirror(user_file: Path, *, project: Path | None = None) -> MirrorResul
     if not description.strip():
         raise ValueError("user task has an empty ## Task section")
     subtasks = _parse_subtasks(text)
-    titles = tuple(title_ for _, title_ in subtasks) if subtasks else ()
+    titles = tuple(title_ for _, title_, _ in subtasks) if subtasks else ()
+    statuses = tuple(status for _, _, status in subtasks) if subtasks else ()
 
     main = root / "main.md"
     created_main = not main.is_file()
@@ -178,6 +197,7 @@ def build_mirror(user_file: Path, *, project: Path | None = None) -> MirrorResul
             description=description,
             subtasks=titles,
             ledger=main,
+            subtask_statuses=statuses,
         )
         # Keep STATUS / Phase gate lines from the user file at the top of main.md when present.
         preamble_lines = []
@@ -185,11 +205,15 @@ def build_mirror(user_file: Path, *, project: Path | None = None) -> MirrorResul
             stripped = line.strip()
             if stripped.startswith("STATUS:") or stripped.lower().startswith("phase gate:"):
                 preamble_lines.append(stripped)
-            elif stripped.startswith("#") or stripped.startswith("|"):
+            elif stripped.startswith("#") or stripped.startswith("|") or (
+                stripped
+                and not stripped.startswith(">")
+                and (
+                    stripped.startswith("Attempt ")
+                    or stripped.startswith("Counter reset")
+                )
+            ):
                 break
-            elif stripped and not stripped.startswith(">"):
-                if stripped.startswith("Attempt ") or stripped.startswith("Counter reset"):
-                    break
         if preamble_lines:
             main_body = "\n".join(preamble_lines) + "\n\n" + main_body
         main.write_text(main_body, encoding="utf-8")
@@ -197,7 +221,7 @@ def build_mirror(user_file: Path, *, project: Path | None = None) -> MirrorResul
     # TASK-092 ST-2: an existing main.md is live run state — never regenerate it.
 
     written: list[Path] = []
-    for index, (st_id, st_title) in enumerate(subtasks, start=1):
+    for index, (st_id, st_title, _) in enumerate(subtasks, start=1):
         name = ledger.subtask_file_name(index, st_title)
         path = root / name
         if not path.exists():

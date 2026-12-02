@@ -1189,7 +1189,9 @@
         "emergency_switch_v3::test_legacy_off_does_not_allow_plugin_tree_writes_without_dev_plugin",
         "gate::test_journal_write_failure_is_returned_as_a_diagnostic",
         "phase4_scope_v3::test_git_conflict_resolution_can_update_a_nested_changelog",
-        "phase4_scope_v3::test_phase4_plugin_tree_write_requires_dev_plugin"
+        "phase4_scope_v3::test_phase4_plugin_tree_write_requires_dev_plugin",
+        "mirror_v3::test_mirror_materializes_numeric_declared_subtasks_and_preserves_status",
+        "mirror_v3::test_mirrored_subtask_status_update_is_visible_to_state_cli"
       ]
     },
     "§0 (fail closed: unclear is not 'no')": {

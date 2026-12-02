@@ -403,8 +403,7 @@ def test_cursor_rule_file_is_written_with_always_apply(rules, tmp_path: Path) ->
     assert "alwaysApply: true" in text
     assert "installed bug-fixer" in text
     assert "runtime accepts" in text
-    assert "<installed-skill-root>/bin/bugfixer doctor" in text
-    assert "run `bugfixer doctor`" not in text
+    assert "skills/bug-fixer/bin/bugfixer doctor" in text
 
 
 def test_agents_block_is_appended_to_an_existing_file(rules, tmp_path: Path) -> None:
@@ -416,7 +415,7 @@ def test_agents_block_is_appended_to_an_existing_file(rules, tmp_path: Path) -> 
     assert "Our own rules." in text
     assert "installed bug-fixer" in text
     assert "runtime accepts" in text
-    assert "<installed-skill-root>/bin/bugfixer doctor" in text
+    assert "skills/bug-fixer/bin/bugfixer doctor" in text
     assert text.count(rules.BEGIN) == 1
 
 
@@ -466,12 +465,12 @@ def test_claude_import_is_added_once(rules, tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8").count(rules.CLAUDE_IMPORT) == 1
 
 
-def test_the_rule_names_no_project_specific_value(rules) -> None:
-    """A rule that repeated the test command would be a second copy, and the stale one."""
+def test_the_rule_names_the_project_local_doctor(rules) -> None:
+    """The rule gives the agent one concrete runtime entry point."""
     body = "\n".join(rules.BODY)
     for leaked in ("make test", "pytest", "tasks/TASK-", "tests/"):
         assert leaked not in body, f"the rule bakes in {leaked!r}, which lives in the contract"
-    assert "run `bugfixer doctor`" not in body
+    assert "skills/bug-fixer/bin/bugfixer doctor" in body
 
 
 # --- the installer writes and removes the rule ------------------------------

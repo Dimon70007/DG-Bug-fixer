@@ -794,7 +794,7 @@
         "session_start_v3::test_removal_takes_the_block_and_leaves_the_project_file",
         "session_start_v3::test_removal_deletes_a_file_that_held_only_the_block",
         "session_start_v3::test_claude_import_is_added_once",
-        "session_start_v3::test_the_rule_names_no_project_specific_value",
+        "session_start_v3::test_the_rule_names_the_project_local_doctor",
         "session_start_v3::test_install_writes_the_cursor_rule",
         "session_start_v3::test_install_writes_agents_md_for_codex",
         "session_start_v3::test_install_gives_claude_the_import_not_a_second_copy",

@@ -38,9 +38,8 @@ BODY: Final[tuple[str, ...]] = (
     "",
     "The project uses bug-fixer. Before the first code edit, confirm that the installed bug-fixer",
     "runtime accepts this project's contract. If it reports that the project is not ready, initialise",
-    "first via `references/init.md`, then work. The operator check is the installed skill's",
-    "`<installed-skill-root>/bin/bugfixer doctor` entry point; a bare `bugfixer` command is not",
-    "assumed to be on shell `PATH`.",
+    "first via `references/init.md`, then work. Run the operator check with the project-local runtime:",
+    "`skills/bug-fixer/bin/bugfixer doctor`.",
     "Until the contract is verified the gate will refuse edits: that is an expected refusal, not a bug.",
 )
 

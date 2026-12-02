@@ -350,7 +350,7 @@ what the filesystem shows: directories, the command from the manifest, the MCP s
 the settings. What it cannot see is your execution environment: which search tools are actually
 available in this session and whether the test command works. You verify that, following
 [`references/init.md`](references/init.md): run the command, check the tool names, then
-`bugfixer doctor` until exit code `0`.
+`skills/bug-fixer/bin/bugfixer doctor` until exit code `0`.
 
 **The gate does not work until the contract is confirmed.** `init` writes
 `Contract verified by: not yet` — that means "inferred from the files, verified by nobody". Replace
@@ -358,7 +358,7 @@ that line with what you actually did (`Contract verified by: agent 2026-11-27 �
 passed`), and only then phase 1 begins. If you could not confirm it, say so
 (`Contract verified by: none — <reason>`): an explicit refusal is an answer, silence is not.
 
-**Check the contract before starting work:** `bugfixer doctor` names the missing field and returns
+**Check the contract before starting work:** `skills/bug-fixer/bin/bugfixer doctor` names the missing field and returns
 `2` if no work is possible. It reads the file by the same rules as the gate, so a contract it
 accepts the gate can apply. The two fields that trip people up most often:
 
@@ -1397,7 +1397,7 @@ tool call:
 
 ```bash
 bugfixer select path/to/active-task.md
-bugfixer doctor
+skills/bug-fixer/bin/bugfixer doctor
 ```
 
 The selector is project-local state. It overrides timestamp discovery for the gate, `doctor` and

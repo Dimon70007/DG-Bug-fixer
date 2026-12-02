@@ -1141,7 +1141,8 @@ closed there is no subtask to work on, and the gate says so instead of guessing.
 **Decomposition is flat, never nested.** A subtask exists to divide the main task's work, so a subtask
 of a subtask would divide a division: two lists to keep in step, and a phase read that walks down to a
 leaf — the very cost the split removes. Decompose by adding **another row to the main task's table**,
-marked with the subtask it breaks down:
+marked with the subtask it breaks down. The new row is a **sibling row**, and its file is a **sibling
+file beside the other subtask files**:
 
 ```markdown
 | ST-3 | probe the second caller | [ST-3-probe-the-second-caller.md](ST-3-probe-the-second-caller.md) | ⚠️ no progress in 5 visits |
@@ -1149,8 +1150,9 @@ marked with the subtask it breaks down:
 | ST-8 | separate the two caches (for ST-3) | [ST-8-separate-the-two-caches.md](ST-8-separate-the-two-caches.md) | ⬜ open |
 ```
 
-The marker is `(for ST-<k>)`. It is a label on a row, not a directory: `ST-3/ST-7.md` is not read, and
-a nested file is invisible to the gate.
+The marker is `(for ST-<k>)`. It is only a parent label on the sibling row, not a directory or a
+subtask relationship. `ST-<k>/ST-<m>.md` and equivalent nested layouts are invalid and unreadable:
+the gate does not read them.
 
 **After five visits to the same subtask, decompose it.** `bugfixer state <ledger> subtasks` counts the
 phase-3 entries per subtask from the journal and prints `5 visits — consider decomposing` on that row.

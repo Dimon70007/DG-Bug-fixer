@@ -92,6 +92,17 @@ Mirroring also repairs older task tables with numeric IDs such as `096.1`: every
 a stable `ST-<n>-<slug>.md` beside `main.md`, and its status marker is retained in the mirrored table.
 The original task file remains unchanged.
 
+**Subtask decomposition is flat, never nested.** A new subtask is a **sibling row** in the parent
+task's subtask table and a **sibling file beside the other subtask files**:
+
+```markdown
+| ST-3 | parent work | [ST-3-parent-work.md](ST-3-parent-work.md) | ⚠️ partial |
+| ST-7 | clarify layout (for ST-3) | [ST-7-clarify-layout.md](ST-7-clarify-layout.md) | ⬜ open |
+```
+
+`(for ST-<k>)` is only a parent label on the sibling row. `ST-<k>/ST-<m>.md` and equivalent nested
+layouts are invalid and unreadable; the reader does not descend into them.
+
 **How many subtasks is your decision, not a default.** Every economics number of the split depends on
 it: measured on a ledger `bugfixer new` produced, **one subtask costs about 3% more per open** than the
 same work in one file, and **eight subtasks read about two thirds less**. A run told to split with no

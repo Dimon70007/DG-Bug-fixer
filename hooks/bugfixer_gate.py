@@ -2368,6 +2368,12 @@ def ledger_texts(ledger: Path) -> LedgerTexts:
         OSError: When the ledger itself cannot be read. A missing main task is not a split ledger.
     """
     loaded = texts_module.load(ledger)
+    if loaded.main.unreadable:
+        # CR-46: `_read` turns OSError into an empty fragment; treating that as a new RUNNING
+        # run would invent state. Fail closed the way the docstring already promised.
+        raise OSError(
+            f"cannot read ledger {ledger}: an unreadable main task is not an empty one"
+        )
     rows = parse_subtasks(loaded.main.text)
     if not rows:
         return loaded
@@ -2913,11 +2919,14 @@ def _duplicate_numbers(
                 seen[record_id] = fragment.label
                 continue
             if previous == fragment.label:
-                # Two blocks with the same id **in one file** is the duplicate the run already
-                # refuses where it belongs: `count_hypotheses` reports "found 2", which tells the
-                # agent what to do. This reader exists for the split case, where no single reader
-                # ever saw both blocks. Refusing the single-file case here would replace the better
-                # message with a worse one.
+                # CR-44: same-file duplicates were skipped because `count_hypotheses` reports a
+                # count for `H`, but `### F<n>` has no equivalent refusal — two `F1` blocks made
+                # `Responds to | F1` point at two records with no gate message.
+                problems.append(
+                    f"`{record_id}` is written twice in {fragment.label}. "
+                    "Numbers run once through the whole run: a second block with the same id makes "
+                    f"`Responds to | {record_id}` point at two different records (§5.3a)."
+                )
                 continue
             problems.append(
                 f"`{record_id}` is written in both {previous} and {fragment.label}. "
@@ -4946,11 +4955,53 @@ def _is_plugin_tree_write(detail: str, ledger: Path, tool: str) -> bool:
     return any(_is_skill_tree_path(target, root) for target in targets)
 
 
+def _docs_paths(ledger: Path | None) -> list[str]:
+    """Read ``Docs paths:`` from the project contract (CR-49).
+
+    Args:
+        ledger: Ledger file, used to walk up toward the project root.
+
+    Returns:
+        Path prefixes treated as documentation trees. Empty when absent.
+    """
+    if ledger is None:
+        return []
+    for base in [ledger.parent, *ledger.parents]:
+        contract = base / "bug-fixer.project.md"
+        if not contract.is_file():
+            continue
+        text = contract.read_text(encoding="utf-8", errors="replace")
+        return contract_module.docs_paths(text)
+    return []
+
+
+def _under_docs_paths(target: str, prefixes: list[str]) -> bool:
+    """Whether ``target`` sits under any declared Docs paths prefix.
+
+    Args:
+        target: Write target path as the tool spelled it.
+        prefixes: Contract ``Docs paths:`` entries.
+
+    Returns:
+        ``True`` when the cleaned path matches a prefix as a path component boundary.
+    """
+    cleaned = target.strip().strip("\"'`").replace("\\", "/")
+    for prefix in prefixes:
+        norm = prefix.strip().strip("\"'`").replace("\\", "/").rstrip("/")
+        if not norm:
+            continue
+        if cleaned == norm or cleaned.startswith(norm + "/"):
+            return True
+    return False
+
+
 def _is_doc_write(detail: str, ledger: Path, root: Path, tool: str) -> bool:
     """Whether every target of this write is prose rather than behaviour.
 
     Spec §5.5 and invariant 46: `.md`, `.txt`, `.log` and the rest are data. The one exception is
     `CHANGELOG.md`, which is a claim about the change and is judged by evidence (§11a) instead.
+    Contract ``Docs paths:`` names trees that also count as prose even without a listed suffix
+    (TASK-090 CR-49) — a project that keeps HTML/RST under `docs/` must not be refused.
 
     Args:
         detail: Path or command from the classified call.
@@ -4964,12 +5015,18 @@ def _is_doc_write(detail: str, ledger: Path, root: Path, tool: str) -> bool:
     targets = _shell_write_destinations(detail) if tool in _SHELL_TOOLS else [detail]
     if not targets:
         return False
+    doc_prefixes = _docs_paths(ledger) if ledger is not None else []
     for target in targets:
         cleaned = target.strip().strip("\"'`")
+        if not cleaned:
+            return False
         if _is_project_changelog_target(cleaned, root):
             return False
-        if not _matches_suffix(cleaned, _DOC_SUFFIXES):
-            return False
+        if _matches_suffix(cleaned, _DOC_SUFFIXES):
+            continue
+        if _under_docs_paths(cleaned, doc_prefixes):
+            continue
+        return False
     return True
 
 

@@ -1383,6 +1383,16 @@
         "deploy_v3::test_uninstall_removes_the_v2_plugin",
         "deploy_v3::test_the_installed_plugin_is_readable_only_by_its_owner_and_group"
       ]
+    },
+    "TASK-098 ST-3 (ledger/FSM/contract: Discriminator, route, unreadable main, Docs paths)": {
+      "tests": [
+        "st098_st3_v3::test_route_does_not_propose_an_edge_the_phase_rejects",
+        "st098_st3_v3::test_hypothesis_ready_requires_discriminator_when_two_or_more",
+        "st098_st3_v3::test_unreadable_main_ledger_fails_closed",
+        "st098_st3_v3::test_scaffold_has_no_unreachable_second_body",
+        "st098_st3_v3::test_same_file_duplicate_finding_ids_are_refused",
+        "st098_st3_v3::test_docs_paths_drive_documentation_writes"
+      ]
     }
   }
 }

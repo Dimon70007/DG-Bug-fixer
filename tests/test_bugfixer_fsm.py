@@ -412,7 +412,10 @@ def test_two_h0_blocks_are_refused(tmp_path: Path) -> None:
     ledger = _write(tmp_path / "T.md", text, 2)
     result = _run(str(ledger), "advance", "4", "--evidence", "x")
     assert result.returncode == 2
-    assert "found 2" in result.stderr
+    # Same-file duplicates are refused by numbering (CR-44); the older "found 2" path also fits.
+    assert "H0" in result.stderr and (
+        "found 2" in result.stderr or "written twice" in result.stderr
+    ), result.stderr
 
 
 def test_first_guess_requires_the_working_on_marker(tmp_path: Path) -> None:

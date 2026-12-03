@@ -797,6 +797,20 @@ def guard_hypothesis_ready(ledger_text: str | "ledger_readers.LedgerTexts", stat
             f"`Working on: {active}` is not an unchecked hypothesis. Name one that still "
             "needs a probe, by `Rank`."
         )
+    # CR-45: Discriminator is required once two hypotheses exist — without it a probe cannot
+    # separate this claim from its neighbour (templates/hypothesis-block.md).
+    if ledger_readers.count_hypotheses(ledger_text) >= 2:
+        missing = [
+            hypothesis.id
+            for hypothesis in ledger_readers.parse_hypotheses(ledger_text).values()
+            if not str(hypothesis.discriminator or "").strip()
+        ]
+        if missing:
+            listed = ", ".join(missing)
+            return Refusal(
+                f"`Discriminator` is required when there are two or more hypotheses; missing on "
+                f"{listed}. Write how a probe would separate each claim from its neighbour."
+            )
     return None
 
 
@@ -1516,12 +1530,17 @@ def _print_route(ledger: Path) -> int:
         )
         return 2
 
+    phase = int(load(ledger).get("phase") or 1)
     verdict = verdict_of_last_probe(text)
     edge = "ALREADY_TRIED" if attempts > 0 and verdict != "CONFIRMED" else ""
     if verdict == "CONFIRMED":
         edge = "PROVEN"
     elif attempts == 0:
         edge = "FIRST_GUESS"
+    # CR-28: never propose an edge the current phase cannot take — `advance` would refuse it.
+    named = EDGES_BY_NAME.get(edge)
+    if named is None or named.from_phase != phase:
+        edge = ""
 
     print(
         json.dumps(
@@ -1530,7 +1549,7 @@ def _print_route(ledger: Path) -> int:
                 "last_verdict": verdict,
                 "edge": edge,
                 "active_subtask": text.active,
-                "phase": int(load(ledger).get("phase") or 1),
+                "phase": phase,
             },
             indent=2,
         )
@@ -1556,7 +1575,12 @@ def _print_subtasks(ledger: Path) -> int:
     if not rows:
         print("bugfixer-state: no sub-task table in this ledger", file=sys.stderr)
         return 2
-    events = _journal.read_events(ledger)
+    try:
+        events = _journal.read_events(ledger)
+    except _journal.JournalError as error:
+        # CR-28: a torn journal is exit 2 with a reason, not an uncaught traceback.
+        print(f"bugfixer-state: {error}", file=sys.stderr)
+        return 2
     for row in rows:
         state = "closed" if row.closed else "OPEN"
         detail = f" — {row.text}" if row.text else ""

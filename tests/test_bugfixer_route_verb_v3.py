@@ -26,6 +26,8 @@ import sys
 from pathlib import Path
 from typing import Final
 
+import bugfixer_helpers as helpers
+
 ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 ENTRY: Final[Path] = ROOT / "bin" / "bugfixer"
 GATE: Final[Path] = ROOT / "hooks" / "bugfixer_gate.py"
@@ -69,8 +71,13 @@ def _ledger(
     st2: str = "⬜ open",
     sub1: str | None = None,
     sub2: str | None = None,
+    phase: int = 2,
 ) -> Path:
-    """Write a two-subtask ledger in the four-part shape."""
+    """Write a two-subtask ledger in the four-part shape.
+
+    ``phase`` defaults to 2: that is where ``FIRST_GUESS`` / ``ALREADY_TRIED`` are legal
+    (TASK-098 ST-3 / CR-28 — route must not propose an edge the current phase rejects).
+    """
     folder = root / "tasks"
     folder.mkdir(parents=True, exist_ok=True)
     ledger = folder / "TASK-700-route.md"
@@ -89,6 +96,7 @@ def _ledger(
         else PROBE.format(subtask="ST-2", title="probe", n=2, outcome="REFUTED"),
         encoding="utf-8",
     )
+    helpers.set_phase(ledger, phase)
     return ledger
 
 
@@ -141,6 +149,7 @@ def test_a_confirmed_last_probe_says_proven_and_not_research(tmp_path: Path) -> 
     ledger = _ledger(
         tmp_path,
         sub2=PROBE.format(subtask="ST-2", title="probe", n=2, outcome="CONFIRMED"),
+        phase=4,
     )
     payload = json.loads(_cli("state", str(ledger), "route").stdout)
     assert payload["last_verdict"] == "CONFIRMED"

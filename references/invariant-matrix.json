@@ -668,6 +668,7 @@
         "gate::test_no_ledger_in_payload_is_refused_for_the_contract",
         "gate::test_no_ledger_refuses_and_says_how_to_start",
         "gate::test_the_gate_reads_only_the_project_contract",
+        "gate::test_gate_test_paths_match_contract_reader",
         "init_and_required_contract::test_a_completed_contract_lets_the_gate_work_normally",
         "init_and_required_contract::test_a_missing_marker_counts_as_unverified",
         "init_and_required_contract::test_creating_the_contract_itself_is_never_refused",

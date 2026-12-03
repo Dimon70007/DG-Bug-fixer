@@ -3859,6 +3859,9 @@ def _test_paths(ledger: Path) -> list[str]:
     in. In any other project that path means nothing, and in a clone of the plugin there is
     no ``skills/`` above it at all.
 
+    Parsing is shared with ``contract.test_paths`` / ``read_field`` so ``doctor`` and the
+    gate cannot disagree on bullet-prefixed or parenthetical spellings (TASK-098 ST-1).
+
     Args:
         ledger: Ledger file, used to walk up toward the project root.
 
@@ -3870,11 +3873,7 @@ def _test_paths(ledger: Path) -> list[str]:
         if not contract.is_file():
             continue
         text = contract.read_text(encoding="utf-8", errors="replace")
-        match = re.search(
-            r"^Test paths(?:\s*\([^)]*\))?:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE
-        )
-        if match:
-            return [item.strip().strip("`") for item in match.group(1).split(",") if item.strip()]
+        return contract_module.test_paths(text)
     return []
 
 

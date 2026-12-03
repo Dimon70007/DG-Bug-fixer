@@ -17,9 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import bugfixer_helpers as jrnl
+import pytest
 
 _SKILL_DIR = jrnl.SKILL_DIR
 _HOOKS = jrnl.HOOKS
@@ -367,6 +366,42 @@ def test_the_gate_reads_only_the_project_contract(gate, tmp_path: Path) -> None:
 
     (tmp_path / "bug-fixer.project.md").write_text("Test paths: tests/\n", encoding="utf-8")
     assert gate._test_paths(ledger) == ["tests/"]
+
+
+@pytest.mark.parametrize(
+    "contract_text",
+    [
+        "Test paths: tests/\n",
+        "Test paths (unit): tests/\n",
+        "test paths: tests/\n",
+        "- Test paths: tests/\n",
+        "* Test paths: tests/\n",
+        "Test path: tests/\n",
+        "Tests paths: tests/\n",
+        "Test paths:\n  - tests/\n",
+    ],
+)
+def test_gate_test_paths_match_contract_reader(
+    gate, tmp_path: Path, contract_text: str
+) -> None:
+    """Doctor and the gate must read ``Test paths:`` the same way (TASK-098 ST-1 / CR contract).
+
+    Measured: bullet-prefixed lines and a multiline list disagree between
+    ``contract.test_paths`` and the gate's private regex, so ``doctor`` can accept a
+    contract the gate treats as empty (or the reverse). One reader, one decision.
+    """
+    sys.path.insert(0, str(_SKILL_DIR / "lib"))
+    from bugfixer import contract as contract_module
+
+    ledger = tmp_path / "tasks" / "TASK-1.md"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text("# Bug\n", encoding="utf-8")
+    (tmp_path / "bug-fixer.project.md").write_text(contract_text, encoding="utf-8")
+
+    expected = contract_module.test_paths(contract_text)
+    assert gate._test_paths(ledger) == expected, (
+        f"gate={gate._test_paths(ledger)!r} contract={expected!r} for {contract_text!r}"
+    )
 
 
 def test_no_ledger_refuses_and_says_how_to_start(gate) -> None:

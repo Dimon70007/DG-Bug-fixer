@@ -1411,7 +1411,7 @@ easier to type.
 
 | Situation | With | What stays in force |
 |---|---|---|
-| Developing **the plugin itself**, the gate installed into its own repository | the `--dev-plugin` flag (or `bugfixer gate --dev-plugin`) | everything else: the ban on editing project code, limits, statuses, secrets |
+| Developing **the plugin itself**, the gate installed into its own repository | `bugfixer gate --dev-plugin` on the CLI (hook manifests do **not** ship this flag) | everything else: the ban on editing project code, limits, statuses, secrets |
 | The ledger is **not a bug fix** but an instrumental task (refactoring, a build script) | the line `Phase gate: off` on its own line in the task file | everything else, including terminal statuses and limits |
 
 **Active ledger selection.** Automatic discovery ignores ledgers whose effective status is `DONE`, `PARTIAL`, `LIMIT_REACHED` or `BLOCKED`, so an ordinary task is not attached to a completed bug-fix run. If the selected run was closed before its remaining work was handed off, reopen it through the state CLI:

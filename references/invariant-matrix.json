@@ -1095,7 +1095,8 @@
       "tests": [
         "mirror_v3::test_discovery_prefers_mirror_main_when_present",
         "mirror_v3::test_write_to_user_file_refused_when_mirror_exists",
-        "mirror_v3::test_advance_2_to_3_on_mirror_main_refuses_when_user_file_changed"
+        "mirror_v3::test_advance_2_to_3_on_mirror_main_refuses_when_user_file_changed",
+        "skill::test_skill_teaches_mirror_not_user_file_after_the_run_starts"
       ]
     }
   },
@@ -1403,6 +1404,14 @@
         "st098_st4_v3::test_verifier_verified_count_is_not_a_constant_zero",
         "st098_st4_v3::test_live_hook_absence_is_skip_not_silent_pass",
         "st098_st4_v3::test_classify_does_not_relabel_not_automatable_as_hook_runs"
+      ]
+    },
+    "TASK-098 ST-5 (documentation/release sync: harness wirings, installer, versions, --dev-plugin)": {
+      "tests": [
+        "st098_st5_v3::test_readme_harness_wiring_matches_installer",
+        "st098_st5_v3::test_readme_does_not_document_missing_install_ai_skill",
+        "st098_st5_v3::test_release_version_statements_agree",
+        "st098_st5_v3::test_docs_do_not_claim_dev_plugin_in_hook_manifests"
       ]
     }
   }

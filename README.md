@@ -311,8 +311,10 @@ it to, and creating `.cursor/hooks.json` in an unrelated directory would be a su
 
 ### What each harness gets
 
-One gate, one wrapper, five wirings. The difference between harnesses is the **config file
-shape**, never the logic — so a fix in `bugfixer_gate.py` reaches all of them at once.
+One gate, one wrapper, five harness wirings: **three hook-file configs** (Cursor, Claude Code,
+Codex) plus **two native plugins** (OpenCode, OpenClaw). The difference between harnesses is the
+**config or plugin shape**, never the gate logic — so a fix in `bugfixer_gate.py` reaches all of
+them at once.
 
 | Harness | Skill location | Hook config | How the wrapper path is resolved |
 |---|---|---|---|
@@ -320,7 +322,7 @@ shape**, never the logic — so a fix in `bugfixer_gate.py` reaches all of them 
 | Claude Code | `.claude/skills/` | `.claude/settings.json` → `PreToolUse` | `${CLAUDE_PROJECT_DIR}` |
 | Codex | `.agents/skills/` | `.codex/hooks.json` → `PreToolUse` | `git rev-parse --show-toplevel` (Codex documents no project variable) |
 | OpenCode | `.opencode/skills/` | `.opencode/plugins/bugfixer-gate/index.ts` (V2 in-process `ctx.tool.hook("execute.before")`) | plugin resolves the gate from the project; `cwd` comes from the tool call |
-| OpenClaw | `<workspace>/skills/` | OpenClaw plugin `before_tool_call` | plugin gets `cwd`/`workdir` from the event |
+| OpenClaw | `<workspace>/skills/` | OpenClaw plugin `before_tool_call` under `.openclaw/extensions/bugfixer-gate/` | plugin gets `cwd`/`workdir` from the event |
 
 No path is baked in at install time. That is deliberate: an absolute path is correct on
 exactly one machine, and the failure is silent — the hook points at a file that is not
@@ -548,33 +550,36 @@ place the OpenClaw-specific wiring lives.
 
 ### One command for several agents
 
-If you have this repo checked out, `scripts/common/install_ai_skill.py` installs into any
-combination of the destinations above. It is stdlib-only, so Python 3.9 is enough.
+The skill's own installer (`install.py`, invoked as `./install.sh`) covers every destination
+above. It is stdlib-only, so Python 3.9 is enough. Run it from a clone of this skill (or pass
+`--project` / `--dest` / `--home` as documented under Route B).
 
 ```bash
-python3 scripts/common/install_ai_skill.py bug-fixer --target cursor
-python3 scripts/common/install_ai_skill.py bug-fixer --target all          # 4 in-repo dirs
-python3 scripts/common/install_ai_skill.py bug-fixer --target personal     # ~/.cursor/skills
-python3 scripts/common/install_ai_skill.py bug-fixer --target openclaw --dest ~/workspace
-python3 scripts/common/install_ai_skill.py bug-fixer --target personal --source ~/src/dg-bug-fixer
+./install.sh --target cursor
+./install.sh --target all                              # four in-repo project targets
+./install.sh --target personal                         # ~/.cursor/skills
+./install.sh --target home --home ~                    # same tree; --home is mandatory
+./install.sh --target openclaw --dest ~/workspace
+./install.sh --target cursor --project ~/work/my-repo
 ```
 
 | `--target` | Destination |
 |---|---|
-| `cursor` | `.cursor/skills/<id>/` |
-| `codex` | `.agents/skills/<id>/` |
-| `claude` | `.claude/skills/<id>/` |
-| `opencode` | `.opencode/skills/<id>/` |
+| `cursor` | `<project>/.cursor/skills/<id>/` |
+| `codex` | `<project>/.agents/skills/<id>/` |
+| `claude` | `<project>/.claude/skills/<id>/` |
+| `opencode` | `<project>/.opencode/skills/<id>/` (+ gate plugin) |
+| `home` | `<--home>/.cursor/skills/<id>/` — `--home` required, no silent `~` |
 | `personal` | `~/.cursor/skills/<id>/` |
 | `personal-agents` | `~/.agents/skills/<id>/` |
 | `personal-claude` | `~/.claude/skills/<id>/` |
 | `personal-opencode` | `~/.config/opencode/skills/<id>/` |
 | `personal-openclaw` | `~/.openclaw/skills/<id>/` |
-| `openclaw` | `<DEST>/skills/<id>/` — `DEST` required |
-| `all` | the four in-repo targets only |
+| `openclaw` | `<DEST>/skills/<id>/` — `--dest` required (+ extension under `.openclaw/extensions/`) |
+| `all` | the four in-repo project targets only |
 
-Unknown target, unknown skill, or a `--source` without `SKILL.md` exits non-zero. Nothing
-falls back silently.
+Unknown target, missing `--dest`/`--home` when required, or a source tree without `SKILL.md`
+exits non-zero. Nothing falls back silently.
 
 ---
 
@@ -756,7 +761,7 @@ shorter to type.
 
 | Situation | How | What stays in force |
 |---|---|---|
-| Developing the plugin itself, with its own gate installed in that repository | `--dev-plugin` on the gate (`bugfixer gate --dev-plugin`, or the flag in the hook command) | everything else: project-code edits, caps, statuses, secrets |
+| Developing the plugin itself, with its own gate installed in that repository | `--dev-plugin` on the gate CLI (`bugfixer gate --dev-plugin`); installed hook manifests do **not** bake this flag in | everything else: project-code edits, caps, statuses, secrets |
 | The ledger is an actual bug-fix run | a `Phase gate: on` line, on its own line, in the task file | the phase prohibition plus all independent checks |
 | The ledger is an ordinary configuration, migration, or tooling task | no phase-gate marker | project boundary, secret scan, statuses, journal, and attempt limits |
 | An existing ledger still carries the compatibility marker | a `Phase gate: off` line, on its own line, in the task file | everything except the phase prohibition |

@@ -217,7 +217,7 @@ one at the skill root, so the skill directory *is* the plugin:
 ```json
 {
   "name": "bug-fixer",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "hooks": "./hooks/hooks-cursor.json"
 }
 ```
@@ -881,6 +881,7 @@ checked by hand on 2026-11-29, which is why this section names all four instead 
 
 | Version | What it is | Tag |
 |---|---|---|
+| **3.5.0** | Current release: version metadata synchronized across the package, plugin manifest, skill metadata, and documentation. | untagged |
 | **3.2.0** | The state before phase-scoped reading: five phases, four invariants added in this cycle (52–55), the skill stating why a hypothesis exists and how to ask the operator. This is the last version whose cost model is "read the whole ledger". | `v3.2.0` |
 | 3.1.0 | Hypothesis purpose, question shape, the second `4→3` edge named | untagged |
 | 2.1.0 | Three phases, the fix written inside the hypothesis phase | `v2.1.0` |

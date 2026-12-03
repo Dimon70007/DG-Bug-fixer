@@ -327,6 +327,22 @@ def test_a_read_only_stash_subcommand_is_not_a_write(
     assert is_write is expected, f"{command} classified as write={is_write}"
 
 
+@pytest.mark.parametrize(
+    "command",
+    (
+        "find src -type f -delete",
+        "git clean -fdx",
+        "dd if=input.bin of=output.bin",
+        "xargs -n1 touch < files.txt",
+        "poetry run find src -type f -delete",
+    ),
+)
+def test_wrapper_and_verb_write_forms_are_not_reads(gate, command: str) -> None:
+    """Wrapper and verb forms that mutate files must fail closed as writes."""
+    is_write, _ = gate._is_write_attempt("shell", {"command": command})
+    assert is_write is True, f"{command} was classified as a read"
+
+
 # --- the refusal is a request to the person ---------------------------------
 
 

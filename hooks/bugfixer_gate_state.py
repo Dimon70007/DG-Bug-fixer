@@ -876,6 +876,18 @@ def guard_proven(ledger_text: str | "ledger_readers.LedgerTexts", state: dict[st
             "cannot enter Phase 5: the last probe has no CONFIRMED verdict. Phase 5 only "
             "checks that something worked."
         )
+    if isinstance(ledger_text, ledger_readers.LedgerTexts) and ledger_text.is_split:
+        open_siblings = [
+            row
+            for row in ledger_readers.parse_subtasks(ledger_text.main.text)
+            if row.id != ledger_text.active and not row.closed
+        ]
+        if open_siblings:
+            ids = ", ".join(row.id for row in open_siblings)
+            return Refusal(
+                f"cannot enter Phase 5: open sibling subtask(s) remain: {ids}. "
+                "Finish or explicitly skip every sibling before completing the parent task."
+            )
     skipped_problem = _skipped_without_goal(ledger_text)
     if skipped_problem:
         return Refusal(skipped_problem)

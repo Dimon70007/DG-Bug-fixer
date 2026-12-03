@@ -245,6 +245,15 @@ _WRITE_COMMAND_RE: Final[re.Pattern[str]] = re.compile(
     rf"|>>?\s*(?!(?:{_DISCARD_TARGET_RE}))[^&|\s]"
 )
 
+_VERB_WRITE_COMMAND_RE: Final[tuple[re.Pattern[str], ...]] = (
+    re.compile(r"(?:^|[;&|]\s*)(?:poetry\s+run\s+)?find\b[^\n;&|]*\s-delete\b"),
+    re.compile(r"(?:^|[;&|]\s*)git\s+clean\b"),
+    re.compile(r"(?:^|[;&|]\s*)dd\b[^\n;&|]*\bof=[^\s;&|]+"),
+    re.compile(
+        r"(?:^|[;&|]\s*)xargs\b[^\n;&|]*\b(?:touch|rm|mv|cp|install|mkdir|rmdir|truncate|tee|chmod|chown|ln)\b"
+    ),
+)
+
 #: Programs whose quoted argument is a command line of its own: `bash -c '…'`, `python3 -c
 #: '…'`. The quotes belong to the shell, but their contents are executed, so the text inside
 #: them is syntax and must be scanned. Matched on the basename, because a real session runs
@@ -746,7 +755,10 @@ def _is_write_command(command: str) -> bool:
     Returns:
         ``True`` when the command writes.
     """
-    if _WRITE_COMMAND_RE.search(_syntax_only(command)):
+    syntax = _syntax_only(command)
+    if _WRITE_COMMAND_RE.search(syntax) or any(
+        pattern.search(syntax) for pattern in _VERB_WRITE_COMMAND_RE
+    ):
         return True
     # A redirection whose **destination is quoted** used to be invisible: `_syntax_only` blanks the
     # quoted span, so `echo x > "src/main.py"` lost both the target and the operand the pattern needs

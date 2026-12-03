@@ -528,6 +528,36 @@ def test_proven_succeeds_with_every_proof(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_proven_refuses_when_a_queued_sibling_subtask_remains(tmp_path: Path) -> None:
+    """A confirmed subtask cannot silently complete its parent task."""
+    task_dir = tmp_path / "T"
+    task_dir.mkdir()
+    main = tmp_path / "T.md"
+    main.write_text(
+        BASELINE
+        + ROUTE
+        + "\n## Subtasks\n"
+        + "| # | Subtask | File | Status |\n"
+        + "|---|---|---|---|\n"
+        + "| ST-1 | confirmed subtask | [ST-1.md](T/ST-1.md) | 🔄 in work |\n"
+        + "| ST-2 | queued sibling | [ST-2.md](T/ST-2.md) | ⬜ open |\n",
+        encoding="utf-8",
+    )
+    active = task_dir / "ST-1.md"
+    active.write_text(
+        _phase_4_probe("CONFIRMED", CONFIRMED_FACTS).removeprefix(BASELINE + ROUTE)
+        + "Working on: H1\n",
+        encoding="utf-8",
+    )
+    (task_dir / "ST-2.md").write_text("", encoding="utf-8")
+    _set_phase(main, 4)
+
+    result = _run(str(main), "advance", "5", "--evidence", "cause proven")
+
+    assert result.returncode == 2
+    assert "sibling" in result.stderr.lower()
+
+
 def _skipped(text: str, reason: str, hid: str = "H2") -> str:
     """Mark one hypothesis ``SKIPPED`` in a rendered ledger.
 

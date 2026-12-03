@@ -1948,6 +1948,49 @@ def _mirrored_user_file_write_problem(
     )
 
 
+def _is_existing_mirror_maintenance_target(
+    args: dict[str, Any], ledger: Path
+) -> bool:
+    """Allow bookkeeping writes inside the active mirror after a partial handoff.
+
+    The terminal status still closes the user task and all production files.  An existing mirror
+    remains the only place where the operator can record research findings or add a sibling
+    subtask without creating a second mirror.
+
+    Args:
+        args: Tool arguments containing the target path.
+        ledger: Active mirror ``main.md``.
+
+    Returns:
+        ``True`` for ``main.md`` or an ``ST-*.md`` file beside the active mirror.
+    """
+    raw = _target_path(args)
+    if not raw:
+        return False
+    target = Path(raw.strip().strip("\"'`")).expanduser()
+    if not target.is_absolute():
+        target = _project_of(ledger) / target
+    try:
+        target = target.resolve()
+        active = ledger.resolve()
+    except OSError:
+        return False
+    if active.name != "main.md" or ".dg_bug_fixer" not in active.parts:
+        return False
+    mirror_marker = active.parts.index(".dg_bug_fixer")
+    if (
+        len(active.parts) <= mirror_marker + 2
+        or active.parts[mirror_marker + 1] != "tasks"
+        or not (active.parent / ".source.json").is_file()
+    ):
+        return False
+    if target.parent != active.parent:
+        return False
+    return target.name == "main.md" or re.fullmatch(
+        r"ST-[\w.]+(?:-[\w-]+)?\.md", target.name, re.IGNORECASE
+    ) is not None
+
+
 def discover_ledger(root: Path) -> Path | None:
     """Locate the ledger from the project contract, without an explicit path.
 
@@ -4126,6 +4169,9 @@ def _decide(
             "LIMIT_REACHED, BLOCKED. An unreadable status is not read as RUNNING.",
             verdict_of="unreadable-status",
         )
+    mirror_maintenance = status == "PARTIAL" and _is_existing_mirror_maintenance_target(
+        args, ledger
+    )
 
     # Invariant 54: a finished status is written by a phase that ran. The claim usually *arrives*
     # in the write under judgement, not on disk — reading only the file let a ledger go from
@@ -4164,7 +4210,7 @@ def _decide(
     # that second write is exactly CR-33d. DONE/PARTIAL/BLOCKED still require their fields.
     # A first transition (disk still RUNNING, claimed LIMIT_REACHED) skips this block so the
     # report can follow in phase 5; a torn disk LIMIT_REACHED with phase < 5 still needs fields.
-    if status in {"DONE", "PARTIAL", "BLOCKED"} or (
+    if (status in {"DONE", "PARTIAL", "BLOCKED"} and not mirror_maintenance) or (
         status == "LIMIT_REACHED" and read_phase(ledger) < 5
     ):
         lingering = secret_problems(ledger, text)
@@ -4193,7 +4239,7 @@ def _decide(
                 verdict_of="terminal-field",
             )
 
-    if status in {"DONE", "PARTIAL"}:
+    if status in {"DONE", "PARTIAL"} and not mirror_maintenance:
         return _deny(
             _closed_run_refusal(
                 status, changelog=_is_changelog_write(detail, tool, ledger)

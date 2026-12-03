@@ -145,3 +145,48 @@ def test_the_code_refusal_is_unchanged(gate, closed_run) -> None:
         "an edit to code in a finished run is exactly the case where a new ledger *is* the answer"
     )
     assert "status RUNNING" not in verdict.reason
+
+
+def test_existing_partial_mirror_allows_ledger_maintenance(gate, closed_run) -> None:
+    """A PARTIAL run keeps its existing mirror writable for remaining task work."""
+    user_ledger, _ = closed_run
+    mirror_root = user_ledger.parents[1] / ".dg_bug_fixer" / "tasks" / "TASK-1"
+    mirror_root.mkdir(parents=True)
+    mirror = mirror_root / "main.md"
+    mirror.write_text(
+        "# TASK-1\n\n"
+        "STATUS: PARTIAL\n\n"
+        "## Remaining\n\n"
+        "- continue ST-2\n\n"
+        "## Report\n\n"
+        "Summary: partial handoff\n"
+        "Root cause: recorded\n"
+        "What changed: none\n"
+        "Results table:\n"
+        "| Test | До | После | Порог | Вывод |\n"
+        "|---|---|---|---|---|\n"
+        "| maintenance | 0 | 0 | 0 | recorded |\n"
+        "Refuted hypotheses: none.\n"
+        "Remainder: continue ST-2\n"
+        "docs_changed: 0\n\n"
+        "## Subtasks\n\n"
+        "| # | Subtask | File | Status |\n"
+        "|---|---|---|---|\n"
+        "| ST-1 | continue | [ST-1.md](ST-1.md) | ⬜ open |\n",
+        encoding="utf-8",
+    )
+    subtask = mirror_root / "ST-1.md"
+    subtask.write_text("# ST-1 — continue\n", encoding="utf-8")
+    (mirror_root / ".source.json").write_text("{}", encoding="utf-8")
+    jrnl.set_phase(mirror, 5, status="PARTIAL")
+
+    for target in (mirror, subtask):
+        verdict = _decide(gate, mirror, target, content="# updated maintenance\n")
+        assert verdict.allow, (
+            f"existing mirror maintenance was refused for {target.name}: "
+            f"{verdict.verdict_of}: {verdict.reason}"
+        )
+
+    for target in (user_ledger, mirror_root / "notes.txt"):
+        verdict = _decide(gate, mirror, target, content="# forbidden\n")
+        assert not verdict.allow, f"non-ledger target was unlocked: {target}"

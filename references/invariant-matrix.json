@@ -1067,7 +1067,8 @@
         "terminal_phase_v3::test_the_same_claim_at_phase_five_is_allowed",
         "terminal_phase_v3::test_the_status_written_by_the_cli_ends_the_run",
         "terminal_phase_v3::test_the_cli_cannot_declare_a_phase_one_run_finished",
-        "terminal_phase_v3::test_the_cli_still_blocks_a_run_from_any_phase"
+        "terminal_phase_v3::test_the_cli_still_blocks_a_run_from_any_phase",
+        "reopen_v3::test_existing_partial_mirror_allows_ledger_maintenance"
       ]
     },
     "55": {

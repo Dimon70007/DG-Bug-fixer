@@ -948,6 +948,13 @@ into the user file once the mirror exists — use `bugfixer mirror … --brief-r
 **Do not** open the user task file for those edits. The user file is touched **once at the end of a
 subtask**, and only for a brief pointer (below).
 
+**Partial handoff does not require a second mirror.** `STATUS: PARTIAL` closes production work for
+that run, but its `## Remaining` queue is a handoff, not permission to abandon the existing mirror.
+During follow-up research, write findings and new sibling-subtask rows into the already-created
+`.dg_bug_fixer/tasks/<task-id>/main.md` and `ST-*.md` files. Do not create another mirror, edit the
+user task directly, or edit production code through the partial run; the gate permits only these
+existing-mirror bookkeeping writes.
+
 **You do not invent this layout by hand and you do not "guess" the path.** Build it with the verb:
 
 ```bash

@@ -14,6 +14,7 @@
         "fsm::test_there_is_no_edge_back_to_phase_1",
         "fsm::test_there_is_no_edge_from_phase_5_to_research",
         "fsm::test_history_records_the_edge_name",
+        "fsm::test_proven_refuses_when_a_queued_sibling_subtask_remains",
         "cli_v3::test_state_lists_the_edges_and_reads_the_state",
         "skill::test_all_eight_edges_are_named",
         "skill::test_both_4_to_3_edges_are_distinguished",
@@ -841,6 +842,7 @@
       "text": "**Bypassing the gate by copying is forbidden.** `rsync`, `tar`, `cpio`, `unzip`, `scp` are classified as a write on a par with `cp` and `mv`: moving a tree around the phase is the same edit. A command that writes files cannot count as reading because its name is not in the list. **The same for package managers:** `poetry`/`pip`/`npm`/`cargo`/`go`/`gem`/`composer`/`uv` with a mutating verb (`add`, `remove`, `install`, `update`, `lock`, `require`, `get`, `uninstall`, `ci`, `sync`) — a write, because they change `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod` or a lock file. A `--dry-run` documented by the tool makes a command a read; `poetry lock` has none, so `lock --no-update` remains a write. The `poetry run` wrapper and the reading verbs (`show`, `check`, `list`, `freeze`, `env`, `--version`) are unaffected",
       "tests": [
         "project_boundary_v3::test_the_archivers_and_copy_tools_are_classified_correctly",
+        "project_boundary_v3::test_wrapper_and_verb_write_forms_are_not_reads",
         "project_boundary_v3::test_rsync_out_of_the_project_is_refused_end_to_end",
         "project_boundary_v3::test_rsync_inside_the_project_is_still_a_phase_matter"
       ]

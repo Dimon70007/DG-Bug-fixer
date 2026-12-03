@@ -1,5 +1,5 @@
 /**
- * bug-fixer gate for OpenClaw (TASK-079 / TASK-079.2 F1).
+ * bug-fixer gate for OpenClaw (TASK-079 / TASK-079.2 F1 / TASK-098 ST-2).
  *
  * OpenClaw exposes typed in-process hooks. `before_tool_call` may return
  * `{ block: true, blockReason }`, which is the documented way for a plugin to
@@ -10,9 +10,8 @@
  * a `Bun` global is not available and a ReferenceError inside a gate reads to
  * the agent as "the guard is broken".
  *
- * Install: register this plugin with OpenClaw. No ledger path is configured here:
- * the gate finds it from the project contract (``Task/bug file:``) in the tool
- * call's working directory, so the same file works in every project.
+ * Paths are resolved next to this file (and via `BUGFIXER_PYTHON`), never baked as
+ * `__PYTHON__` / `__GATE__` placeholders — those used to ship unsubstituted (CR-26).
  *
  * No session hook here: OpenClaw's `session_start` is observe-only and cannot inject context, so
  * registering one would look wired and deliver nothing — the failure §0 calls the worst kind. The
@@ -21,10 +20,14 @@
  */
 
 import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { definePluginEntry, type OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry"
 
-const PYTHON = "__PYTHON__"
-const GATE = "__GATE__"
+const HERE = dirname(fileURLToPath(import.meta.url))
+const PYTHON = process.env.BUGFIXER_PYTHON ?? "python3"
+const GATE = join(HERE, "bugfixer_gate.py")
 
 interface BlockDecision {
   block: boolean
@@ -45,6 +48,7 @@ function askGate(
   cwd: string | undefined,
 ): Promise<BlockDecision> {
   const payload = JSON.stringify({ tool_name: toolName, tool_input: params, cwd })
+  const gate = existsSync(GATE) ? GATE : join(process.cwd(), "hooks", "bugfixer_gate.py")
 
   return new Promise<BlockDecision>((resolve) => {
     let stdout = ""
@@ -56,7 +60,7 @@ function askGate(
       resolve(decision)
     }
 
-    const child = spawn(PYTHON, [GATE], {
+    const child = spawn(PYTHON, [gate], {
       stdio: ["pipe", "pipe", "pipe"],
     })
 

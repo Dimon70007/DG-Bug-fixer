@@ -116,12 +116,12 @@ _EXCLUDED_DIRS: Final[frozenset[str]] = frozenset({".git", "__pycache__", ".pyte
 #: development (TASK-085 stage 1 moved the suite in): shipping the suite into a project
 #: puts dead weight in the agent's tree and a second copy to keep in step.
 _EXCLUDED_FILES: Final[frozenset[str]] = frozenset(
-    {"install.py", "install.sh", "pyproject.toml", "conftest.py"}
+    {"install.py", "install.sh", "pyproject.toml", "conftest.py", ".coverage"}
 )
 
-#: Directories never copied: caches, VCS metadata, and the plugin's own test suite.
-_EXCLUDED_TOP_DIRS: Final[frozenset[str]] = frozenset({"tests"})
-
+#: Directories never copied: caches, VCS metadata, the plugin's own test suite, and
+#: development working trees (TASK-090 CR-27 — probes/logs must not ship into installs).
+_EXCLUDED_TOP_DIRS: Final[frozenset[str]] = frozenset({"tests", "probes", "logs"})
 
 @dataclass(frozen=True)
 class InstallPlan:
@@ -482,9 +482,10 @@ def _gate_wrapper(plan: InstallPlan) -> Path:
 
 
 def _hook_marker(plan: InstallPlan) -> str:
-    """Substring that identifies this skill's own entries in any harness config.
+    """Substring that identifies this skill's own entries in one harness config.
 
-    Built from the installed skill's relative location rather than a fixed prefix, and it names
+    Built from the installed skill's path relative to the project when possible, so Cursor and
+    Claude do not share a bare ``<skills-dir>/<id>/hooks/`` fragment (TASK-090 CR-37). It names
     the ``hooks/`` directory rather than one script inside it: a plugin wires more than one entry
     (the gate, and the session-start status), and a marker tied to the gate left the status entry
     pointing at a deleted file after `--uninstall` — a fail-closed hook on every tool call, which
@@ -496,8 +497,13 @@ def _hook_marker(plan: InstallPlan) -> str:
     Returns:
         The directory fragment used for filtering.
     """
+    if plan.project is not None:
+        try:
+            relative = plan.destination.resolve().relative_to(plan.project.resolve())
+            return f"{relative.as_posix()}/hooks/"
+        except ValueError:
+            pass
     return f"{plan.destination.parent.name}/{plan.destination.name}/hooks/"
-
 
 def _render_template(template: Path, plan: InstallPlan) -> dict[str, Any]:
     """Read a hook template, refusing anything that would need a baked-in path.
@@ -816,10 +822,9 @@ def _strip_hook_entries(hook_file: Path, marker: str, *, dry_run: bool) -> bool:
 
     print(f"    {'would clean' if dry_run else 'clean'} {hook_file}")
     if not dry_run:
-        if payload["hooks"]:
-            hook_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        else:
-            hook_file.unlink()
+        # Never unlink: an empty owned hook list must not destroy foreign top-level keys
+        # such as `model` / `permissions` (TASK-090 CR-38).
+        hook_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return True
 
 
@@ -882,7 +887,9 @@ def uninstall(plan: InstallPlan, *, dry_run: bool) -> int:
             print("    plugin directory not present")
 
     if plan.project is not None:
-        for relative, _ in _PROJECT_HOOK_FILES.values():
+        hook_info = _PROJECT_HOOK_FILES.get(plan.target)
+        if hook_info is not None:
+            relative, _ = hook_info
             if _strip_hook_entries(plan.project / relative, marker, dry_run=dry_run):
                 removed += 1
         removed += _remove_project_rules(plan, dry_run=dry_run)

@@ -101,6 +101,104 @@ def test_a_wired_target_still_gets_its_restart_line(tmp_path: Path) -> None:
     assert "restart" in output or "new chat" in output, output
 
 
+def test_uninstall_one_target_leaves_sibling_harness_hooks(tmp_path: Path) -> None:
+    """Uninstalling Claude must not strip Cursor's gate entry (TASK-090 CR-37).
+
+    Measured: `_hook_marker` returned the shared fragment `skills/bug-fixer/hooks/`, and
+    uninstall walked every project hook file with that marker — so `--target claude` deleted
+    `.cursor/hooks.json` as well.
+    """
+    assert _install("--target", "cursor", "--project", str(tmp_path)).returncode == 0
+    assert _install("--target", "claude", "--project", str(tmp_path)).returncode == 0
+    cursor_hooks = tmp_path / ".cursor" / "hooks.json"
+    before = cursor_hooks.read_text(encoding="utf-8")
+    assert "run-gate.sh" in before
+
+    result = _install("--target", "claude", "--project", str(tmp_path), "--uninstall")
+    assert result.returncode == 0, result.stderr
+    assert cursor_hooks.is_file(), "Cursor hooks.json was removed by a Claude uninstall"
+    after = json.loads(cursor_hooks.read_text(encoding="utf-8"))
+    commands = json.dumps(after)
+    assert "run-gate.sh" in commands, after
+    assert ".cursor/skills/bug-fixer/hooks/" in commands, after
+
+
+def test_uninstall_does_not_unlink_foreign_harness_config(tmp_path: Path) -> None:
+    """An empty owned hook list must not destroy foreign top-level keys (TASK-090 CR-38)."""
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(
+        json.dumps(
+            {
+                "model": "kept-by-operator",
+                "permissions": {"allow": ["Read"]},
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "*",
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": (
+                                        '"${CLAUDE_PROJECT_DIR}/.claude/skills/bug-fixer/'
+                                        'hooks/run-gate.sh"'
+                                    ),
+                                }
+                            ],
+                        }
+                    ]
+                },
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".claude" / "skills" / "bug-fixer").mkdir(parents=True)
+
+    result = _install("--target", "claude", "--project", str(tmp_path), "--uninstall")
+    assert result.returncode == 0, result.stderr
+    assert settings.is_file(), "foreign settings.json was unlinked when owned hooks emptied"
+    payload = json.loads(settings.read_text(encoding="utf-8"))
+    assert payload.get("model") == "kept-by-operator", payload
+    assert payload.get("permissions") == {"allow": ["Read"]}, payload
+    assert "run-gate.sh" not in json.dumps(payload)
+
+
+def test_installer_does_not_ship_working_artifacts(tmp_path: Path) -> None:
+    """Development checkout noise must not become part of an installed skill (TASK-090 CR-27).
+
+    Measured: `_iter_source_files` excluded `tests/` but still planned `probes/`, `logs/`, and
+    root `.coverage` — hundreds of working files on a live checkout. A stand with only those
+    shapes keeps the assertion stable when the checkout grows.
+    """
+    install = _load("bugfixer_install_artifacts", _INSTALL)
+    skill = tmp_path / "skill"
+    (skill / "hooks").mkdir(parents=True)
+    (skill / "probes").mkdir()
+    (skill / "logs").mkdir()
+    (skill / "tests").mkdir()
+    (skill / "SKILL.md").write_text("# skill\n", encoding="utf-8")
+    (skill / "hooks" / "gate.py").write_text("x = 1\n", encoding="utf-8")
+    (skill / "probes" / "measure.py").write_text("print(1)\n", encoding="utf-8")
+    (skill / "logs" / "run.txt").write_text("noise\n", encoding="utf-8")
+    (skill / ".coverage").write_text("cov\n", encoding="utf-8")
+    (skill / "tests" / "test_x.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+
+    planned = {path.as_posix() for path in install._iter_source_files(skill)}
+    assert "SKILL.md" in planned
+    assert "hooks/gate.py" in planned
+    forbidden = sorted(
+        path
+        for path in planned
+        if path == ".coverage"
+        or path.startswith("probes/")
+        or path.startswith("logs/")
+        or path.startswith("tests/")
+    )
+    assert forbidden == [], f"installer still ships working artifacts: {forbidden}"
+
+
 def _run_hook(project: Path, payload: dict) -> subprocess.CompletedProcess[str]:
     """Execute the *installed* hook wrapper from the project root, as Cursor does."""
     return subprocess.run(

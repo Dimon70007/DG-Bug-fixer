@@ -27,10 +27,18 @@
  */
 
 import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { Plugin } from "@opencode-ai/plugin"
 
-const PYTHON = "__PYTHON__"
-const GATE = "__GATE__"
+/** Prefer the V2 plugin under hooks/opencode/; fall back to this file's directory. */
+const HERE = dirname(fileURLToPath(import.meta.url))
+const PYTHON = process.env.BUGFIXER_PYTHON ?? "python3"
+const GATE_CANDIDATES = [
+  join(HERE, "bugfixer_gate.py"),
+  join(HERE, "opencode", "..", "bugfixer_gate.py"),
+]
 
 interface GateResult {
   allow: boolean
@@ -54,6 +62,9 @@ function runGate(
   cwd: string | undefined,
 ): Promise<GateResult> {
   const payload = JSON.stringify({ tool_name: tool, tool_input: args, cwd })
+  const gate =
+    GATE_CANDIDATES.find((candidate) => existsSync(candidate)) ??
+    join(process.cwd(), "hooks", "bugfixer_gate.py")
 
   return new Promise<GateResult>((resolve) => {
     let stdout = ""
@@ -65,7 +76,7 @@ function runGate(
       resolve(result)
     }
 
-    const child = spawn(PYTHON, [GATE], {
+    const child = spawn(PYTHON, [gate], {
       stdio: ["pipe", "pipe", "pipe"],
     })
 

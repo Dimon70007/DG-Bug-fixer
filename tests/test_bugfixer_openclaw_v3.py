@@ -137,6 +137,20 @@ def test_every_refusal_reason_is_a_non_empty_template() -> None:
         )
 
 
+def test_the_adapter_has_no_unrendered_path_placeholders() -> None:
+    """Shipped OpenClaw adapter must not retain install-time path tokens (TASK-090 CR-26/39).
+
+    Measured: `hooks/openclaw-plugin.ts` carried literal `__PYTHON__` / `__GATE__` and
+    `install.py` never substituted them, so a wired host would spawn a file by that name.
+    """
+    text = _ADAPTER.read_text(encoding="utf-8")
+    code = _code_only(text)
+    for placeholder in ("__PYTHON__", "__GATE__", "__LEDGER__"):
+        assert placeholder not in code, f"adapter still carries {placeholder}"
+    assert "bugfixer_gate.py" in code or "GATE" in code
+    assert "python3" in code or "BUGFIXER_PYTHON" in code
+
+
 def test_the_adapter_registers_a_typed_hook() -> None:
     """OpenClaw runs typed lifecycle hooks through `api.on`; `registerHook` never fires."""
     code = _code_only(_ADAPTER.read_text(encoding="utf-8"))

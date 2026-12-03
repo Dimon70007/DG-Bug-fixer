@@ -628,12 +628,19 @@ def test_uninstall_removes_every_hook_entry_not_just_the_gate(ready_project: Pat
     The left-over entry pointed at a deleted script. For `preToolUse` with `failClosed` that blocks
     every tool call; for the status hook it is a command that cannot run. Either way the project
     keeps a broken wiring after the plugin is gone, which is what removal exists to prevent.
+
+    The file itself may remain when foreign top-level keys exist (TASK-090 CR-38); what must not
+    remain is any command that still names this skill's hooks.
     """
     assert _install(ready_project).returncode == 0
     hooks = ready_project / ".cursor" / "hooks.json"
     assert "session-start" in hooks.read_text(encoding="utf-8")
     assert _install(ready_project, "cursor", "--uninstall").returncode == 0
-    assert not hooks.is_file(), "the hook config outlived the plugin, pointing at deleted scripts"
+    if hooks.is_file():
+        leftover = hooks.read_text(encoding="utf-8")
+        assert "session-start" not in leftover, leftover
+        assert "run-gate.sh" not in leftover, leftover
+        assert ".cursor/skills/bug-fixer/hooks/" not in leftover, leftover
 
 
 def test_init_places_the_rule_so_a_plugin_only_install_is_initialised(tmp_path: Path) -> None:

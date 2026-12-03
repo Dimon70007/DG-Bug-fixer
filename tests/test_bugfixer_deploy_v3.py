@@ -15,14 +15,14 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import bugfixer_helpers as jrnl
+import pytest
 
 _SKILL = jrnl.SKILL_DIR
 _INSTALL = _SKILL / "install.py"
@@ -64,41 +64,80 @@ def _install_into(project: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-# --- a target that cannot be wired says so once (TASK-090 CR-26) ---------------
+# --- advice and wiring must agree (TASK-090 CR-26 / CR-39) ---------------
 #
-# `--target opencode` printed "restart OpenCode so the plugin module is reloaded" one line after saying the gate
-# is not wired for it, and `--target openclaw` printed the restart line with **no** warning at all, because
-# `_write_hooks` iterates only the three project targets and an openclaw plan never reaches the "no hook file"
-# branch. Measured 2026-11-30 on the installed tree.
-
-
-def test_an_unwired_target_does_not_tell_the_operator_to_restart_for_the_gate(
-    tmp_path: Path,
-) -> None:
-    """The restart advice is about reloading the gate; if the gate was not wired, it reloads nothing.
-
-    The unwired example is now OpenClaw: OpenCode gained a plugin in TASK-079.6, so its advice is a
-    plain restart. The rule is unchanged — advice and wiring must agree.
-    """
-    result = _install("--target", "openclaw", "--dest", str(tmp_path), "--dry-run")
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert "not wired" in output.lower(), output
-
-
-def test_an_unwired_target_names_what_is_missing(tmp_path: Path) -> None:
-    """A refusal without a next step is a wall: the message has to say the gate is not enforced."""
-    result = _install("--target", "openclaw", "--dest", str(tmp_path), "--dry-run")
-    output = (result.stdout + result.stderr).lower()
-    assert "not wired" in output, output
+# OpenCode gained a host plugin in TASK-079.6. OpenClaw still copied the skill only and printed
+# "NOT wired" (CR-39). Once the extension package is placed, saying "not wired" would be the same
+# lie CR-26 fixed for OpenCode.
 
 
 def test_a_wired_target_still_gets_its_restart_line(tmp_path: Path) -> None:
-    """The correction must not silence the three targets that are wired."""
+    """The correction must not silence the targets that are wired."""
     result = _install("--target", "cursor", "--project", str(tmp_path), "--dry-run")
     output = (result.stdout + result.stderr).lower()
     assert result.returncode == 0, output
     assert "restart" in output or "new chat" in output, output
+
+
+def _openclaw_plugin(workspace: Path) -> Path:
+    """Where OpenClaw auto-discovers a native extension package."""
+    return workspace / ".openclaw" / "extensions" / "bugfixer-gate" / "index.ts"
+
+
+def test_the_openclaw_target_places_the_host_plugin(tmp_path: Path) -> None:
+    """A skill-tree copy is inert for hooks; the gate needs `.openclaw/extensions/<id>/` (CR-39)."""
+    result = _install("--target", "openclaw", "--dest", str(tmp_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+    plugin = _openclaw_plugin(tmp_path)
+    assert plugin.is_file(), result.stdout + result.stderr
+    text = plugin.read_text(encoding="utf-8")
+    code = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    code = "\n".join(
+        line for line in code.splitlines() if not line.strip().startswith("//")
+    )
+    assert "before_tool_call" in code
+    assert "definePluginEntry" in code
+    assert "__PYTHON__" not in code and "__GATE__" not in code
+    package = plugin.parent / "package.json"
+    manifest = plugin.parent / "openclaw.plugin.json"
+    assert package.is_file(), "OpenClaw requires package.json with openclaw.extensions"
+    assert "openclaw" in package.read_text(encoding="utf-8")
+    assert manifest.is_file(), "native OpenClaw plugins require openclaw.plugin.json at the package root"
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert payload.get("id") == "bugfixer-gate", payload
+
+
+def test_the_openclaw_target_no_longer_reports_an_unwired_gate(tmp_path: Path) -> None:
+    """Message and behaviour must agree: a placed package that still says 'not wired' lies."""
+    result = _install("--target", "openclaw", "--dest", str(tmp_path), "--dry-run")
+    output = (result.stdout + result.stderr).lower()
+    assert result.returncode == 0, output
+    assert "not wired" not in output, output
+    assert "extensions/bugfixer-gate" in output or "bugfixer-gate" in output, output
+
+
+def test_uninstall_removes_the_openclaw_host_plugin(tmp_path: Path) -> None:
+    """A leftover extension would keep loading after the skill (and gate) are gone."""
+    assert _install("--target", "openclaw", "--dest", str(tmp_path)).returncode == 0
+    assert _install(
+        "--target", "openclaw", "--dest", str(tmp_path), "--uninstall"
+    ).returncode == 0
+    assert not (tmp_path / ".openclaw" / "extensions" / "bugfixer-gate").exists()
+
+
+def test_installer_clamps_ancestor_dirs_it_creates(tmp_path: Path) -> None:
+    """Dirs mkdir(parents=True) creates must not keep umask world bits (TASK-090 CR-40 / §5.9)."""
+    previous = os.umask(0o022)
+    try:
+        result = _install("--target", "cursor", "--project", str(tmp_path))
+        assert result.returncode == 0, result.stdout + result.stderr
+        for relative in (".cursor", ".cursor/skills"):
+            path = tmp_path / relative
+            assert path.is_dir(), relative
+            mode = path.stat().st_mode & 0o777
+            assert mode & 0o007 == 0, f"{relative} kept world bits: {oct(mode)}"
+    finally:
+        os.umask(previous)
 
 
 def test_uninstall_one_target_leaves_sibling_harness_hooks(tmp_path: Path) -> None:

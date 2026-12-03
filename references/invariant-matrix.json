@@ -774,9 +774,11 @@
         "skill::test_invocation_table_covers_every_harness",
         "skill::test_invocation_syntax_matches_the_matrix",
         "skill::test_no_harness_specific_tool_name_is_used_as_an_instruction",
-        "deploy_v3::test_an_unwired_target_does_not_tell_the_operator_to_restart_for_the_gate",
-        "deploy_v3::test_an_unwired_target_names_what_is_missing",
-        "deploy_v3::test_a_wired_target_still_gets_its_restart_line"
+        "deploy_v3::test_a_wired_target_still_gets_its_restart_line",
+        "deploy_v3::test_the_openclaw_target_places_the_host_plugin",
+        "deploy_v3::test_the_openclaw_target_no_longer_reports_an_unwired_gate",
+        "deploy_v3::test_uninstall_removes_the_openclaw_host_plugin",
+        "deploy_v3::test_installer_clamps_ancestor_dirs_it_creates"
       ]
     },
     "41": {

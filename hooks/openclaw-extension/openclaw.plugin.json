@@ -1,0 +1,10 @@
+{
+  "id": "bugfixer-gate",
+  "name": "Bug Fixer Gate",
+  "description": "Phase gate for bug-fixer: production edits only as probes of a stated hypothesis.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

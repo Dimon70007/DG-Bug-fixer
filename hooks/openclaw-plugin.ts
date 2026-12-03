@@ -10,8 +10,10 @@
  * a `Bun` global is not available and a ReferenceError inside a gate reads to
  * the agent as "the guard is broken".
  *
- * Paths are resolved next to this file (and via `BUGFIXER_PYTHON`), never baked as
+ * Paths are resolved at runtime (and via `BUGFIXER_PYTHON`), never baked as
  * `__PYTHON__` / `__GATE__` placeholders — those used to ship unsubstituted (CR-26).
+ * When the installer places this file under `.openclaw/extensions/bugfixer-gate/`, the gate
+ * lives in the sibling skill tree (`skills/bug-fixer/hooks/`), not next to the entry.
  *
  * No session hook here: OpenClaw's `session_start` is observe-only and cannot inject context, so
  * registering one would look wired and deliver nothing — the failure §0 calls the worst kind. The
@@ -27,11 +29,29 @@ import { definePluginEntry, type OpenClawPluginApi } from "openclaw/plugin-sdk/p
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PYTHON = process.env.BUGFIXER_PYTHON ?? "python3"
-const GATE = join(HERE, "bugfixer_gate.py")
 
 interface BlockDecision {
   block: boolean
   blockReason?: string
+}
+
+/**
+ * Locate `bugfixer_gate.py` for co-located, extension-package, and skill-tree layouts.
+ *
+ * @returns Absolute path preferred by the first existing candidate; else the co-located name
+ *   so a missing gate fails closed at spawn.
+ */
+function resolveGate(): string {
+  const candidates = [
+    join(HERE, "bugfixer_gate.py"),
+    join(HERE, "..", "..", "skills", "bug-fixer", "hooks", "bugfixer_gate.py"),
+    join(process.cwd(), "skills", "bug-fixer", "hooks", "bugfixer_gate.py"),
+    join(process.cwd(), "hooks", "bugfixer_gate.py"),
+  ]
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate
+  }
+  return candidates[0]
 }
 
 /**
@@ -48,7 +68,7 @@ function askGate(
   cwd: string | undefined,
 ): Promise<BlockDecision> {
   const payload = JSON.stringify({ tool_name: toolName, tool_input: params, cwd })
-  const gate = existsSync(GATE) ? GATE : join(process.cwd(), "hooks", "bugfixer_gate.py")
+  const gate = resolveGate()
 
   return new Promise<BlockDecision>((resolve) => {
     let stdout = ""
@@ -107,6 +127,9 @@ function askGate(
 
 export default definePluginEntry({
   id: "bugfixer-gate",
+  name: "Bug Fixer Gate",
+  description:
+    "Phase gate for bug-fixer: production edits only as probes of a stated hypothesis.",
   register(api: OpenClawPluginApi) {
     api.on(
       "before_tool_call",

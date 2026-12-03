@@ -280,22 +280,29 @@ def build_plans(
         seen.add(target)
 
         if target == _OPENCLAW_TARGET:
-            destination = _openclaw_root(dest) / "skills" / skill_id
+            openclaw_root = _openclaw_root(dest)
+            destination = openclaw_root / "skills" / skill_id
+            # OpenClaw's workspace root is the project for hooks/rules/extension placement:
+            # skills alone never run `before_tool_call` (CR-39).
+            project_for_plan: Path | None = openclaw_root
         elif target == _HOME_EXPLICIT_TARGET:
             assert home is not None  # guarded above
             destination = _explicit_home(home) / ".cursor" / "skills" / skill_id
+            project_for_plan = None
         elif target in _HOME_TARGETS:
             destination = Path.home() / _HOME_TARGETS[target] / skill_id
+            project_for_plan = None
         else:
             assert root is not None  # guarded above
             destination = root / _PROJECT_TARGETS[target] / skill_id
+            project_for_plan = root
 
         plans.append(
             InstallPlan(
                 target=target,
                 source=SKILL_DIR,
                 destination=destination,
-                project=root if target in _PROJECT_TARGETS else None,
+                project=project_for_plan,
             )
         )
 
@@ -327,19 +334,29 @@ def _iter_source_files(source: Path) -> list[Path]:
 
 
 def _ensure_dir(path: Path) -> None:
-    """Create ``path`` and clamp its mode to the policy.
+    """Create ``path`` and clamp every directory this call newly creates.
 
-    Only the deepest directory is clamped here: ``mkdir(parents=True)`` also creates every
-    ancestor, and those keep the process umask (0755 on macOS). ``_clamp_tree`` fixes the rest
-    once the copy is done, which is the only place that knows the install root.
+    ``mkdir(parents=True)`` can create a chain of ancestors; those used to keep the process
+    umask (0755 on macOS) while only the leaf was clamped (TASK-090 CR-40). ``_clamp_tree`` only
+    walks under the skill destination, so ancestors outside that root must be clamped here.
+    Directories that already existed keep their owner's mode.
 
     Args:
         path: Directory to create (parents included).
     """
+    created: list[Path] = []
+    probe = path
+    while not probe.exists():
+        created.append(probe)
+        if probe.parent == probe:
+            break
+        probe = probe.parent
     path.mkdir(parents=True, exist_ok=True)
-    current = path.stat().st_mode & 0o777
-    if current & 0o007:
-        os.chmod(path, current & _DIR_MODE)
+    for directory in created:
+        mode = directory.stat().st_mode & 0o777
+        desired = mode & _DIR_MODE
+        if desired != mode:
+            os.chmod(directory, desired)
 
 
 def _clamp_tree(root: Path) -> None:
@@ -467,6 +484,12 @@ _OPENCODE_PLUGIN_SOURCE: Final[Path] = Path("hooks") / "opencode" / "index.ts"
 _OPENCODE_PLUGIN_REL: Final[Path] = (
     Path(".opencode") / "plugins" / "bugfixer-gate" / "index.ts"
 )
+
+#: OpenClaw loads native packages from ``.openclaw/extensions/<id>/`` (and from
+#: ``plugins.load.paths``). A skill-tree copy alone runs no hooks — CR-39.
+_OPENCLAW_PLUGIN_SOURCE: Final[Path] = Path("hooks") / "openclaw-plugin.ts"
+_OPENCLAW_EXTENSION_META: Final[Path] = Path("hooks") / "openclaw-extension"
+_OPENCLAW_PLUGIN_DIR: Final[Path] = Path(".openclaw") / "extensions" / "bugfixer-gate"
 
 
 def _gate_wrapper(plan: InstallPlan) -> Path:
@@ -626,11 +649,13 @@ def _write_project_hooks(plan: InstallPlan, *, dry_run: bool) -> None:
 
     if plan.target == "opencode":
         written += _write_opencode_plugin(plan, dry_run=dry_run)
+    if plan.target == _OPENCLAW_TARGET:
+        written += _write_openclaw_plugin(plan, dry_run=dry_run)
 
     if written == 0:
         print(
             f"    no hook file for target {plan.target!r}: the wrapper was installed, but the "
-            "gate is not wired for it (supported: cursor, claude, codex, opencode)"
+            "gate is not wired for it (supported: cursor, claude, codex, opencode, openclaw)"
         )
 
 
@@ -678,6 +703,51 @@ def _write_opencode_plugin(plan: InstallPlan, *, dry_run: bool) -> int:
     for directory in created:
         os.chmod(directory, _DIR_MODE)
     print(f"    write {target} (V2 plugin: the gate)")
+    return 1
+
+
+def _write_openclaw_plugin(plan: InstallPlan, *, dry_run: bool) -> int:
+    """Place the native OpenClaw extension package where the host discovers it.
+
+    OpenClaw does not run Cursor/Claude hooks from a skill folder. Enforcement needs a package
+    under ``.openclaw/extensions/<id>/`` with ``openclaw.plugin.json`` and
+    ``package.json#openclaw.extensions``. Workspace-origin plugins may still need an explicit
+    allow/enable on newer hosts; the files are what this installer can place without rewriting
+    foreign ``openclaw.json``.
+
+    Args:
+        plan: Target descriptor; ``plan.project`` is the OpenClaw workspace (``--dest``).
+        dry_run: When true, report the action without writing.
+
+    Returns:
+        ``1`` when a package was (or would be) placed, ``0`` when the source is missing.
+    """
+    if plan.project is None:
+        return 0
+
+    source = SKILL_DIR / _OPENCLAW_PLUGIN_SOURCE
+    meta = SKILL_DIR / _OPENCLAW_EXTENSION_META
+    package_json = meta / "package.json"
+    manifest = meta / "openclaw.plugin.json"
+    target_dir = plan.project / _OPENCLAW_PLUGIN_DIR
+    target = target_dir / "index.ts"
+    if not source.is_file() or not package_json.is_file() or not manifest.is_file():
+        print(
+            f"    {_OPENCLAW_PLUGIN_SOURCE} / openclaw-extension meta missing: "
+            "the gate cannot be wired",
+            file=sys.stderr,
+        )
+        return 0
+
+    if dry_run:
+        print(f"    would write {target_dir}/ (OpenClaw extension: the gate)")
+        return 1
+
+    _ensure_dir(target_dir)
+    _copy_file(source, target)
+    _copy_file(package_json, target_dir / "package.json")
+    _copy_file(manifest, target_dir / "openclaw.plugin.json")
+    print(f"    write {target_dir}/ (OpenClaw extension: the gate)")
     return 1
 
 
@@ -886,6 +956,17 @@ def uninstall(plan: InstallPlan, *, dry_run: bool) -> int:
         else:
             print("    plugin directory not present")
 
+    if plan.project is not None and plan.target == _OPENCLAW_TARGET:
+        plugin_dir = plan.project / _OPENCLAW_PLUGIN_DIR
+        if plugin_dir.is_dir():
+            print(f"    {'would remove' if dry_run else 'remove'} {plugin_dir}")
+            if not dry_run:
+                shutil.rmtree(plugin_dir)
+                _prune_empty_parents(plugin_dir.parent, stop=plan.project)
+            removed += 1
+        else:
+            print("    OpenClaw extension directory not present")
+
     if plan.project is not None:
         hook_info = _PROJECT_HOOK_FILES.get(plan.target)
         if hook_info is not None:
@@ -952,8 +1033,9 @@ RELOAD_ADVICE: Final[dict[str, str]] = {
     "definition is skipped until it is trusted again",
     "opencode": "restart OpenCode so the plugin module is reloaded — the gate is wired by "
     "`.opencode/plugins/bugfixer-gate/`, and a changed module is read when the server starts",
-    "openclaw": "restart the OpenClaw gateway so the skill is reloaded — the gate is NOT wired for "
-    "this target (it needs the OpenClaw plugin entry, which the installer does not place)",
+    "openclaw": "restart the OpenClaw gateway so the skill and extension are reloaded — the gate "
+    "package is placed under `.openclaw/extensions/bugfixer-gate/`; enable or allow "
+    "`bugfixer-gate` in OpenClaw if workspace plugins stay disabled by default",
 }
 
 

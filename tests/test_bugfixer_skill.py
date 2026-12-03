@@ -17,9 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import bugfixer_helpers as jrnl
+import pytest
 
 _SKILL_DIR = jrnl.SKILL_DIR
 _HOOKS = jrnl.HOOKS
@@ -691,6 +690,27 @@ def test_contract_template_covers_every_required_field() -> None:
     assert len(contract.SPEC_POINTS) == 4, "the contract must require exactly the four §6 points"
 
 
+def test_skill_teaches_mirror_not_user_file_after_the_run_starts() -> None:
+    """After mirror, the agent must not rewrite the operator's task to invent a new bug.
+
+    Editing the user file mid-run moves the goalposts; the mirror is the working surface
+    (including sibling subtasks under PARTIAL). The prose has to say *why*, or agents keep
+    forcing Write on the user path when the gate refuses.
+    """
+    text = _skill_text()
+    assert "Two paths: the user's file and the run's mirror" in text
+    assert "moving the" in text.lower() and "goalposts" in text.lower(), (
+        "SKILL.md must say why the user file stays frozen after the run starts"
+    )
+    assert "existing mirror" in text.lower() or "already-created" in text, (
+        "SKILL.md must point PARTIAL follow-up at the existing mirror"
+    )
+    section = text[text.index("## Partial fix") :]
+    assert "user task file" in section.lower() or "user file" in section.lower(), (
+        "PARTIAL section must forbid continuing in the user file"
+    )
+
+
 def test_skill_is_not_pinned_to_one_repository() -> None:
     """SKILL.md must stay portable: no repo-specific commands or paths."""
     text = _skill_text()
@@ -1060,7 +1080,11 @@ def test_fsm_surface_is_the_eight_edge_automaton() -> None:
         assert phase in text, f"phase section missing: {phase}"
     for outcome in ("`DONE`", "`PARTIAL`", "`LIMIT_REACHED`", "`BLOCKED`"):
         assert outcome in text, f"outcome removed: {outcome}"
-    assert "no" in text[text.index("There are no edges out of phase 5"):][:40].lower()
+    # Must name the closed exit, not merely contain the letter sequence "no" from the index phrase.
+    closed = text[text.index("There are no edges out of phase 5") :][:120].lower()
+    assert "status" in closed or "terminal" in closed or "done" in closed, (
+        "phase-5 exit prose must say how the run ends, not only that there is no edge"
+    )
 
 
 # --- installer ---------------------------------------------------------------

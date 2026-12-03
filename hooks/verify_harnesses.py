@@ -152,16 +152,20 @@ def _classify(harness: str, binary: str, config: Path) -> Row:
     # wrapper that rewrites the exit code, produced `not-automatable` and a reader concluded "unverified" when the
     # hook was broken. Measured: the installed copy here was plugin 3.2.0 while the repository had moved on, and
     # only running it showed that (`probes/st7_hook_by_hand.py`).
+    #
+    # Propagate the hook verdict as the row verdict (CR-57): collapsing everything except `hook-broken` into
+    # `hook-runs` made `not-automatable` and `hook-allows-a-deny` look like working hooks, and left the
+    # `verified` summary counting a label `_classify` never sets.
     hook, detail = hook_verdict(config, project=PROJECT_ROOT, payload=_DENY_PAYLOAD)
-    if hook == "hook-broken":
-        return Row(harness, True, "present", "hook-broken", detail)
-    return Row(
-        harness,
-        True,
-        "present",
-        "hook-runs",
-        f"{detail}; whether the harness honours exit 2 still needs a live session",
-    )
+    if hook == "hook-runs":
+        return Row(
+            harness,
+            True,
+            "present",
+            "hook-runs",
+            f"{detail}; whether the harness honours exit 2 still needs a live session",
+        )
+    return Row(harness, True, "present", hook, detail)
 
 
 #: Directories harnesses install themselves into, none of which is on ``PATH`` by
@@ -321,8 +325,10 @@ def main() -> int:
             f"{row.config.ljust(8)}  {row.verdict.ljust(16)}  {row.note}"
         )
 
-    verified = [row.harness for row in rows if row.verdict == "verified"]
-    running = [row.harness for row in rows if row.verdict == "hook-runs"]
+    # `hook-runs` is the deny reproduced by the installed hook — the old `verified` label was never
+    # returned by `_classify` after CR-1/CR-25, so the summary was structurally zero (CR-57).
+    verified = [row.harness for row in rows if row.verdict == "hook-runs"]
+    running = verified
     print()
     print(
         f"verified denies: {len(verified)} of {len(rows)}"

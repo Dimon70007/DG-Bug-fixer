@@ -661,12 +661,26 @@ def test_verifier_reports_a_binary_outside_path() -> None:
 
 
 def test_verifier_never_reports_an_unobserved_pass() -> None:
-    """A missing harness must not read as verified."""
+    """A missing harness must not read as verified.
+
+    The count must track ``hook-runs`` rows (CR-57). Asserting a constant ``0 of 5`` could never
+    detect a counter stuck on a dead ``verified`` label.
+    """
     result = subprocess.run(
         [sys.executable, str(_VERIFY)], text=True, capture_output=True, check=False
     )
-    assert "verified denies: 0 of 5" in result.stdout or "verified denies: 1 of 5" in result.stdout
+    assert result.returncode == 0, result.stderr
     assert "NOT a pass" in result.stdout
+    match = re.search(r"verified denies:\s*(\d+)\s+of\s+(\d+)", result.stdout)
+    assert match, result.stdout
+    reported = int(match.group(1))
+    # Verdict column values in the matrix table (one per harness row).
+    table_hook_runs = len(
+        re.findall(r"^\S+\s+(?:True|False)\s+\S+\s+hook-runs\s+", result.stdout, re.M)
+    )
+    assert reported == table_hook_runs, (
+        f"verified denies={reported} but table hook-runs rows={table_hook_runs}: {result.stdout}"
+    )
 
 
 # --- OpenCode V2: the gate is wired by the installer (TASK-079.6) -------------

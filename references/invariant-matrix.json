@@ -1393,6 +1393,17 @@
         "st098_st3_v3::test_same_file_duplicate_finding_ids_are_refused",
         "st098_st3_v3::test_docs_paths_drive_documentation_writes"
       ]
+    },
+    "TASK-098 ST-4 (measurement reachability, changed_coverage git failures, test quality)": {
+      "tests": [
+        "st098_st4_v3::test_measurement_module_is_imported_by_shipped_runtime",
+        "st098_st4_v3::test_bad_git_base_is_not_reported_as_empty_changeset",
+        "st098_st4_v3::test_non_git_tree_is_not_reported_as_empty_changeset",
+        "st098_st4_v3::test_documentation_tests_do_not_assert_a_substring_found_by_index",
+        "st098_st4_v3::test_verifier_verified_count_is_not_a_constant_zero",
+        "st098_st4_v3::test_live_hook_absence_is_skip_not_silent_pass",
+        "st098_st4_v3::test_classify_does_not_relabel_not_automatable_as_hook_runs"
+      ]
     }
   }
 }

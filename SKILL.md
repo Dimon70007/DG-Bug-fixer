@@ -939,21 +939,30 @@ pattern. That file is the operator's words. **It is not where the run lives.**
 | User task file (the path matching `Task/bug file:`, or the path the operator gave) | operator; you append **only** a brief report after a subtask finishes | problem statement; read **once** in phase 1 to build the mirror |
 | **`.dg_bug_fixer/tasks/<task-id>/`** | **you, in every phase of the run (1–5)** | working ledger: `main.md`, `ST-<n>-<slug>.md`, `.source.json` |
 
+**Why the split is not bureaucracy.** Once the run has taken the task, rewriting the **user** file
+(adding subtasks there, editing `## Task`, moving acceptance criteria) is a road to **moving the
+goalposts** — the fingerprint of the requirement changes while the report still claims the same
+bug. The mirror exists so the agent can deepen work, add sibling subtasks, and record findings
+**without** falsifying the operator's statement. If the operator changes the user file, that is their
+act; the agent detects it with `bugfixer mirror --check` and re-syncs — it does not edit that file
+to invent a new task mid-run.
+
 **Hard rule — where you work.** After `bugfixer mirror`, **phases 1, 2, 3, 4 and 5 all read and write only
 under `.dg_bug_fixer/tasks/<task-id>/`**. Baseline, clarifications, hypotheses, probes, `STATUS:`,
 markers, `Attempt`, findings, the full `## Report` for a subtask — all of that goes into the mirror.
 The mirror is built from `## Task` + the subtask table; it does **not** copy prior `### F*` blocks
 from the user file (write findings during the run under the mirror). The gate refuses Write/StrReplace
 into the user file once the mirror exists — use `bugfixer mirror … --brief-report` for write-back.
-**Do not** open the user task file for those edits. The user file is touched **once at the end of a
+**Do not** open the user task file for those edits. Do not "fix a refusal" by editing the user file
+either — the refusal means use the mirror. The user file is touched **once at the end of a
 subtask**, and only for a brief pointer (below).
 
-**Partial handoff does not require a second mirror.** `STATUS: PARTIAL` closes production work for
-that run, but its `## Remaining` queue is a handoff, not permission to abandon the existing mirror.
-During follow-up research, write findings and new sibling-subtask rows into the already-created
-`.dg_bug_fixer/tasks/<task-id>/main.md` and `ST-*.md` files. Do not create another mirror, edit the
-user task directly, or edit production code through the partial run; the gate permits only these
-existing-mirror bookkeeping writes.
+**Partial handoff does not require a second mirror.** `STATUS: PARTIAL` closes **production** work for
+that run, but its `## Remaining` queue is a handoff, not permission to abandon the existing mirror
+and not a reason to reopen the user file. Follow-up research, new sibling-subtask **rows**, and new
+`ST-*.md` files beside the mirror `main.md` are **allowed and expected** in the mirror. Do not create
+another mirror, edit the user task directly, or edit production code through the partial run; the
+gate permits only these existing-mirror bookkeeping writes.
 
 **You do not invent this layout by hand and you do not "guess" the path.** Build it with the verb:
 
@@ -1320,6 +1329,11 @@ it does not repeat what was done.
 
 An item only the operator can close is still written down — with the command for them. "Handed to a
 human" is a result, not a skip.
+
+**Where to continue after `PARTIAL`.** Keep writing in the **existing mirror** (`main.md` and
+`ST-*.md`). Adding a sibling subtask there is normal bookkeeping. Do **not** force a path through
+editing the user task file, spawning a second mirror, or treating the gate's refusal on the user
+file as a bug — that refusal is what stops mid-run goalpost moves (see §"Two paths").
 
 **A separate commit for `PARTIAL` is an instruction to you, not a check.** The gate does not read
 git; the separate commit stays a discipline. In the report — a note "partial fix" and two lists:

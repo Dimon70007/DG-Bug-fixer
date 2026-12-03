@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import shutil
 import sys
 from pathlib import Path
 from typing import Final
@@ -123,7 +122,7 @@ def test_the_live_project_hook_can_be_run_and_returns_a_contract_code() -> None:
     module = _load()
     config = helpers.SKILL_DIR.parents[1] / ".cursor" / "hooks.json"
     if not config.is_file():
-        return  # a clone without the project's own hook config: nothing to verify, and not a failure
+        pytest.skip("clone without the project's own hook config — nothing to verify")
     verdict, detail = module.hook_verdict(
         config,
         project=config.parent.parent,
@@ -132,6 +131,10 @@ def test_the_live_project_hook_can_be_run_and_returns_a_contract_code() -> None:
             "tool_input": {"path": "src/service.py", "content": "x = 1"},
         },
     )
+    if verdict == "not-automatable":
+        # Env without preToolUse (hook deliberately off) is not a green pass and not a product
+        # regression — skip rather than invent a success (CR-58).
+        pytest.skip(f"project hooks.json has no preToolUse to run: {detail}")
     assert verdict in {"hook-runs", "hook-allows-a-deny"}, (
         f"the installed hook was reported {verdict!r} with {detail!r}. `hook-broken` here would mean the running "
         "hook is not the one the config names — which it was, before the plugin was reinstalled. "

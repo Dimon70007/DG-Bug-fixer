@@ -13,8 +13,6 @@ the whole gate, so every case below has a neighbour that must still refuse.
 from __future__ import annotations
 
 import importlib
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -126,7 +124,13 @@ def test_the_documentation_explains_the_switch_and_its_two_ways_out() -> None:
     for name, text in (("SKILL.md", skill), ("README.md", readme)):
         assert "Phase gate: off" in text, f"{name} does not document the emergency switch"
         assert "--dev-plugin" in text, f"{name} does not document the dev flag"
-        assert "Phase gate: off" in text[text.index("Phase gate: off") :], name
+        # The two exits must sit in the same emergency section — not a tautology on the marker alone.
+        start = text.index("Phase gate: off")
+        end = text.find("\n## ", start)
+        section = text[start : end if end != -1 else len(text)]
+        assert "--dev-plugin" in section, (
+            f"{name} documents `--dev-plugin` outside the emergency-switch section"
+        )
     # What it does not cover has to be stated next to the switch, or the reader assumes "all".
     section = skill[skill.index("Phase gate: off") :]
     assert "не выключает" in section or "does not" in section, (
@@ -157,9 +161,12 @@ def test_the_docs_say_the_switch_is_not_what_lets_phase_1_record_its_results() -
         assert "production source" in section, (
             f"{name} does not name the one thing the switch actually buys"
         )
-        assert "invariant 31" in section or "in every\nphase" in section or "every" in section, (
-            f"{name} does not say the task file is writable in every phase"
-        )
+        assert (
+            "invariant 31" in section
+            or "in every\nphase" in section
+            or "writable in every phase" in section.lower()
+            or "every phase" in section.lower()
+        ), f"{name} does not say the task file is writable in every phase"
 
 
 def test_the_switch_is_not_a_default_anywhere() -> None:

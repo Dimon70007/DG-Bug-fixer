@@ -217,7 +217,7 @@ one at the skill root, so the skill directory *is* the plugin:
 ```json
 {
   "name": "bug-fixer",
-  "version": "3.5.0",
+  "version": "3.5.1",
   "hooks": "./hooks/hooks-cursor.json"
 }
 ```
@@ -901,11 +901,12 @@ reviewable, instead of invisibly encoded in prose.
 The plugin's version is declared in four places and they must agree: `pyproject.toml`,
 `.cursor-plugin/plugin.json`, the `metadata.version` field of `SKILL.md`, and the plugin
 manifest example in §"Route A". There is no test holding them together yet — the numbers were
-checked by hand on 2026-11-29, which is why this section names all four instead of one.
+checked by hand on 2026-12-04, which is why this section names all four instead of one.
 
 | Version | What it is | Tag |
 |---|---|---|
-| **3.5.0** | Current release: version metadata synchronized across the package, plugin manifest, skill metadata, and documentation. | untagged |
+| **3.5.1** | Patch release: sibling-subtask completion before a phase advance, mirror maintenance during partial handoffs, one test-path parser shared by gate and contract reader, installer no longer ships development artifacts, OpenClaw integration, and documentation synchronized with the harness wiring. | untagged |
+| 3.5.0 | Version metadata synchronized across the package, plugin manifest, skill metadata, and documentation. | `v3.5.0` |
 | **3.2.0** | The state before phase-scoped reading: five phases, four invariants added in this cycle (52–55), the skill stating why a hypothesis exists and how to ask the operator. This is the last version whose cost model is "read the whole ledger". | `v3.2.0` |
 | 3.1.0 | Hypothesis purpose, question shape, the second `4→3` edge named | untagged |
 | 2.1.0 | Three phases, the fix written inside the hypothesis phase | `v2.1.0` |

@@ -1413,6 +1413,7 @@ easier to type.
 |---|---|---|
 | Developing **the plugin itself**, the gate installed into its own repository | `bugfixer gate --dev-plugin` on the CLI (hook manifests do **not** ship this flag) | everything else: the ban on editing project code, limits, statuses, secrets |
 | The ledger is **not a bug fix** but an instrumental task (refactoring, a build script) | the line `Phase gate: off` on its own line in the task file | everything else, including terminal statuses and limits |
+| The **OpenCode V2 gate itself** is not installed or cannot decide (`fail-closed`) | nothing: the plugin warns once and lets the call through | every real refusal; enforcement resumes once the setup is fixed |
 
 **Active ledger selection.** Automatic discovery ignores ledgers whose effective status is `DONE`, `PARTIAL`, `LIMIT_REACHED` or `BLOCKED`, so an ordinary task is not attached to a completed bug-fix run. If the selected run was closed before its remaining work was handed off, reopen it through the state CLI:
 
@@ -1432,6 +1433,15 @@ The selector is project-local state. It overrides timestamp discovery for the ga
 `sessionStart`; a missing, deleted, terminal or out-of-project selected ledger is an explicit
 error, not a fallback to another task. This writes selector state only; it does not rewrite the
 task file or disable safety checks. A new ordinary task remains marker-free.
+
+**Do not ask the operator to disable a broken OpenCode setup.** A missing gate file, a failed
+spawn, a crashing gate or a `fail-closed` verdict is a setup problem, so the V2 plugin already
+fails open with one warning. Fix the setup instead — install the skill, run `bugfixer init`,
+confirm the contract. Editing the guard's own tree (`skills/bug-fixer/**`) still needs
+`--dev-plugin` (invariant 47), which a harness hook cannot carry. For a one-off install or
+cleanup of generated copies, use a new script under `probes/` (invariant 51): unload
+`.opencode/plugins/bugfixer-gate/` to a backup, do the work, restore the plugin. That is an
+agent-side action, not a request to the operator.
 
 **`Phase gate: off` does not switch the gate off.** It removes exactly one rule: "production code is
 not edited in phases 0–3 and 5". Terminal statuses, the attempt limit, journal writing, the secret

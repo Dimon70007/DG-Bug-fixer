@@ -491,7 +491,8 @@ auto-discovers — and `--uninstall` removes it. No manifest edit and no manual 
 ```
 
 - **V2 only, and at least 2.0.29.** Before 2.0.29 a thrown hook error is logged and the tool
-  call runs anyway; the plugin refuses to load there instead of pretending to guard.
+  call runs anyway. The plugin logs one warning and registers no hook instead of pretending
+  to guard; upgrade to get enforcement.
 - **MCP tools.** OpenCode names them `<server>_<tool>` with no `mcp__` prefix, so the plugin
   reads `ctx.mcp.list()` at setup and passes the declared server names to the gate. The gate
   still refuses an undeclared name that merely looks like MCP, and still refuses a write
@@ -500,6 +501,24 @@ auto-discovers — and `--uninstall` removes it. No manifest edit and no manual 
   it writes. Everything it can do is reachable through `shell`, which the gate can classify.
 - **Verifying.** `bugfixer hooks` reports one row per harness; the OpenCode row is a pass only
   when the plugin is loaded, and loading happens at server start. Restart first, then check.
+
+#### Bootstrap failures do not lock the agent out
+
+A missing gate file, a missing `python3`, a crashing gate, or the gate's own `fail-closed`
+verdict (unverified contract, unreadable ledger) means the guard is not configured, not that
+the tool broke a rule. The V2 plugin logs one warning and lets the call through so the agent
+can finish the setup: install the skill, run `bugfixer init`, confirm the contract. A real
+refusal (`phase-ban`, `outside-project`, …) still blocks. The gate's JSON verdict carries a
+machine-readable `verdict` with the rule id; harnesses that read only `permission` are
+unaffected.
+
+A clean reinstall with `--target opencode` also creates `.opencode/skills/bug-fixer/`. A project
+that keeps its single source under `.cursor/skills/` should remove that generated copy, or the
+two trees will drift. While the plugin is loaded, an agent cannot do it: invariant 47 forbids
+writing the guard's own tree without `--dev-plugin`, and a harness hook cannot pass that flag.
+The one-off exit is a script under `probes/` (invariant 51) that unloads
+`.opencode/plugins/bugfixer-gate/`, performs the cleanup and restores the plugin — no operator
+action is needed. Restart OpenCode to reload the module.
 
 A **home** install (`personal-opencode`) places the skill only: there is no project to attach
 the plugin to, so enforcement arrives with a project install.

@@ -14,6 +14,12 @@
  *
  * The gate path is resolved from the project, never baked in: the same plugin file is installed
  * into any checkout on any machine.
+ *
+ * Bootstrap failures are NOT tool violations. A missing gate file, a missing interpreter, a
+ * crash, or a `fail-closed` verdict from the gate itself means the guard is not configured yet.
+ * Throwing there locks the agent out of the very files it must edit to finish the setup
+ * (install the skill, run `bugfixer init`, confirm the contract). Those cases are logged once
+ * and the call proceeds. A real refusal from the gate still blocks.
  */
 
 import { spawn } from "node:child_process"
@@ -29,6 +35,12 @@ const MIN_VERSION = "2.0.29"
 const GATE_FILE = join("hooks", "bugfixer_gate.py")
 
 /**
+ * The one verdict that means "the gate cannot decide because its own state is broken".
+ * Emitted by the gate's `_fail_closed()`; every other verdict is a rule decision.
+ */
+const SETUP_VERDICT = "fail-closed"
+
+/**
  * Skill directories, in the order the installer uses them. A project install wins over a
  * user-level one, and the Cursor tree is kept because a project may have both.
  */
@@ -42,7 +54,11 @@ const SKILL_DIRS = [
 interface GateResult {
   allow: boolean
   reason: string
+  /** True when the gate could not decide; the caller should warn and let the tool run. */
+  setupError?: boolean
 }
+
+type NoteSetupProblem = (reason: string) => void
 
 /** Compare dotted versions numerically; a pre-release suffix is ignored for this check. */
 function compareVersions(left: string, right: string): number {
@@ -96,10 +112,9 @@ function runGate(
 
     child.on("error", (error: Error) => {
       finish({
-        allow: false,
-        reason:
-          `bug-fixer gate could not start (${error.message}). Do not edit code. ` +
-          "Report the failure to the user and stop.",
+        allow: true,
+        setupError: true,
+        reason: `bug-fixer gate could not start (${error.message}).`,
       })
     })
 
@@ -109,21 +124,31 @@ function runGate(
         return
       }
 
+      let parsed: { agent_message?: string; verdict?: string } | undefined
       try {
-        const parsed = JSON.parse(stdout) as { agent_message?: string }
-        if (parsed.agent_message) {
-          finish({ allow: false, reason: parsed.agent_message })
-          return
-        }
+        parsed = JSON.parse(stdout) as { agent_message?: string; verdict?: string }
       } catch {
-        /* fall through to the generic reason */
+        /* a gate that cannot emit a verdict is a broken install, not a refusal */
+      }
+
+      if (parsed?.verdict === SETUP_VERDICT) {
+        finish({
+          allow: true,
+          setupError: true,
+          reason: parsed.agent_message ?? `bug-fixer gate failed closed (exit ${code}).`,
+        })
+        return
+      }
+
+      if (parsed?.agent_message) {
+        finish({ allow: false, reason: parsed.agent_message })
+        return
       }
 
       finish({
-        allow: false,
-        reason:
-          `bug-fixer gate failed (exit ${code}). Do not edit code. ` +
-          "Report the failure to the user and stop.",
+        allow: true,
+        setupError: true,
+        reason: `bug-fixer gate failed (exit ${code}) without a verdict.`,
       })
     })
 
@@ -186,10 +211,21 @@ export default Plugin.define({
   async setup(ctx) {
     const version = ctx.app.version
     if (compareVersions(version, MIN_VERSION) < 0) {
-      throw new Error(
-        `bug-fixer gate needs OpenCode V2 >= ${MIN_VERSION}: on ${version} a thrown hook error ` +
-          "is logged and the tool call runs anyway, so the gate would protect nothing. " +
-          "Upgrade OpenCode, or remove .opencode/plugins/bugfixer-gate.",
+      // A throw here is only a log entry on these hosts, and it hides the reason: say it once
+      // and skip the hook. The old host would have run every tool anyway.
+      console.warn(
+        `[bugfixer-gate] disabled: OpenCode V2 >= ${MIN_VERSION} is needed to block tool calls ` +
+          `(running ${version}). The gate cannot protect this host; finish setup without it.`,
+      )
+      return
+    }
+
+    const warnings = new Set<string>()
+    const noteSetupProblem: NoteSetupProblem = (reason) => {
+      if (warnings.has(reason)) return
+      warnings.add(reason)
+      console.warn(
+        `[bugfixer-gate] setup incomplete; enforcement is off until it is fixed: ${reason}`,
       )
     }
 
@@ -199,10 +235,11 @@ export default Plugin.define({
 
     await ctx.tool.hook("execute.before", async (event) => {
       if (!existsSync(gate)) {
-        throw new Error(
-          `bug-fixer gate is missing at ${gate}. Do not edit code. ` +
-            "Install the bug-fixer skill or remove the plugin.",
+        noteSetupProblem(
+          `gate file is missing at ${gate}. Install the bug-fixer skill ` +
+            "(make install-ai-skill SKILL=bug-fixer TARGET=cursor) to start enforcing.",
         )
+        return
       }
 
       const input = event.input as Record<string, unknown> | undefined
@@ -210,6 +247,10 @@ export default Plugin.define({
         typeof input?.cwd === "string" && input.cwd.trim().length > 0 ? input.cwd : projectDir
 
       const verdict = await runGate(gate, event.tool, event.input, cwd, servers)
+      if (verdict.setupError) {
+        noteSetupProblem(verdict.reason)
+        return
+      }
       if (!verdict.allow) throw new Error(verdict.reason)
     })
   },

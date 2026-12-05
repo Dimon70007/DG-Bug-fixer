@@ -1398,7 +1398,12 @@ def _emit(verdict: Verdict) -> None:
     Args:
         verdict: Decision to report.
     """
-    payload = {"permission": "allow" if verdict.allow else "deny"}
+    payload = {
+        "permission": "allow" if verdict.allow else "deny",
+        # Machine-readable rule id: a host can tell a setup failure from a real refusal
+        # without parsing English prose. Harnesses that only read `permission` ignore it.
+        "verdict": verdict.verdict_of,
+    }
     if verdict.reason:
         payload["agent_message"] = verdict.reason
         payload["user_message"] = verdict.reason

@@ -1385,6 +1385,19 @@
         "deploy_v3::test_the_installed_plugin_is_readable_only_by_its_owner_and_group"
       ]
     },
+    "OpenCode V2 bootstrap (a broken guard must not lock the agent out of fixing it)": {
+      "tests": [
+        "opencode_bootstrap_v3::test_gate_marks_a_setup_failure_with_the_fail_closed_verdict",
+        "opencode_bootstrap_v3::test_gate_still_reports_a_real_refusal_verdict",
+        "opencode_bootstrap_v3::test_missing_gate_does_not_throw",
+        "opencode_bootstrap_v3::test_spawn_error_allows_and_marks_setup_error",
+        "opencode_bootstrap_v3::test_fail_closed_verdict_is_treated_as_setup_not_refusal",
+        "opencode_bootstrap_v3::test_an_unparseable_gate_failure_fails_open",
+        "opencode_bootstrap_v3::test_real_refusals_still_block",
+        "opencode_bootstrap_v3::test_setup_warning_is_logged_once_per_reason",
+        "opencode_bootstrap_v3::test_unsupported_version_skips_the_hook_without_throwing"
+      ]
+    },
     "TASK-098 ST-3 (ledger/FSM/contract: Discriminator, route, unreadable main, Docs paths)": {
       "tests": [
         "st098_st3_v3::test_route_does_not_propose_an_edge_the_phase_rejects",

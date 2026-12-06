@@ -10,7 +10,7 @@ description: >
   неожиданном поведении или регрессии; правка production-кода разрешена только в фазе 4 и только
   как проба названной гипотезы.
 metadata:
-  version: "3.5.1"
+  version: "3.5.2"
   category: debugging
 ---
 

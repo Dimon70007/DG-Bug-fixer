@@ -1426,6 +1426,12 @@
         "st098_st5_v3::test_release_version_statements_agree",
         "st098_st5_v3::test_docs_do_not_claim_dev_plugin_in_hook_manifests"
       ]
+    },
+    "TASK-101 (dev-plugin consent: terminal ledger, reads, git, ledger administration)": {
+      "tests": [
+        "dev_plugin_terminal_ledger_v3::test_dev_plugin_lifts_terminal_ledger_fail_closed",
+        "dev_plugin_terminal_ledger_v3::test_dev_plugin_keeps_ledger_creation_open"
+      ]
     }
   }
 }

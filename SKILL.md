@@ -1411,7 +1411,7 @@ easier to type.
 
 | Situation | With | What stays in force |
 |---|---|---|
-| Developing **the plugin itself**, the gate installed into its own repository | `bugfixer gate --dev-plugin` on the CLI (hook manifests do **not** ship this flag) | everything else: the ban on editing project code, limits, statuses, secrets |
+| Developing **the plugin itself**, the gate installed into its own repository | `bugfixer gate --dev-plugin` on the CLI (hook manifests do **not** ship this flag) | the flag is the operator's consent: a terminal selected ledger stays active instead of failing closed, reads/read-only tooling/git run, and plugin-tree and ledger-administration writes are allowed; project boundary, secret scan, phase rules and attempt caps stay in force |
 | The ledger is **not a bug fix** but an instrumental task (refactoring, a build script) | the line `Phase gate: off` on its own line in the task file | everything else, including terminal statuses and limits |
 | The **OpenCode V2 gate itself** is not installed or cannot decide (`fail-closed`) | nothing: the plugin warns once and lets the call through | every real refusal; enforcement resumes once the setup is fixed |
 

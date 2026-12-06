@@ -1748,7 +1748,9 @@ def _is_write_attempt(
 # --- ledger ------------------------------------------------------------------
 
 
-def _resolve_ledger(event: dict[str, Any], explicit: str | None) -> Path | None:
+def _resolve_ledger(
+    event: dict[str, Any], explicit: str | None, *, dev_plugin: bool = False
+) -> Path | None:
     """Find the ledger this run writes to.
 
     Three sources, in order, and the order is deliberate:
@@ -1768,6 +1770,8 @@ def _resolve_ledger(event: dict[str, Any], explicit: str | None) -> Path | None:
     Args:
         event: Harness event, which may carry a path and a working directory.
         explicit: ``--ledger`` value from the adapter.
+        dev_plugin: Forwarded to discovery so the operator's flag also lifts the
+            terminal-ledger fail-closed (TASK-101).
 
     Returns:
         Path to an existing ledger, or ``None`` when no run can be identified.
@@ -1788,7 +1792,7 @@ def _resolve_ledger(event: dict[str, Any], explicit: str | None) -> Path | None:
     root = _project_root(event)
     contract = _find_contract(root)
     project_root = contract.parent.resolve() if contract is not None else root
-    return discover_ledger(project_root)
+    return discover_ledger(project_root, dev_plugin=dev_plugin)
 
 
 def _project_root(event: dict[str, Any]) -> Path:
@@ -1996,7 +2000,7 @@ def _is_existing_mirror_maintenance_target(
     ) is not None
 
 
-def discover_ledger(root: Path) -> Path | None:
+def discover_ledger(root: Path, *, dev_plugin: bool = False) -> Path | None:
     """Locate the ledger from the project contract, without an explicit path.
 
     Two failures, two different pieces of advice, because the fixes differ:
@@ -2012,6 +2016,9 @@ def discover_ledger(root: Path) -> Path | None:
 
     Args:
         root: Directory to start from (usually the project root).
+        dev_plugin: Explicit operator consent to work on the plugin's own gate. With it a
+            terminal ledger stays active instead of failing closed — the flag is meant to let
+            the agent inspect, version and commit the plugin even when no run is open.
 
     Returns:
         The newest file matching the contract's ``Task/bug file:`` pattern, excluding ledgers whose
@@ -2048,7 +2055,7 @@ def discover_ledger(root: Path) -> Path | None:
                 f"the selected ledger {selected} is retired; choose an active task with "
                 "`bugfixer select <path>`"
             )
-        if effective_status(selected, selected_text) in {
+        if not dev_plugin and effective_status(selected, selected_text) in {
             "DONE",
             "PARTIAL",
             "LIMIT_REACHED",
@@ -2082,7 +2089,7 @@ def discover_ledger(root: Path) -> Path | None:
         text = path.read_text(encoding="utf-8", errors="replace")
         if ledger_is_retired(text):
             continue
-        if effective_status(path, text) in terminal:
+        if not dev_plugin and effective_status(path, text) in terminal:
             continue
         live.append(path)
     if not live:
@@ -5686,6 +5693,40 @@ def _is_setup_target(target: str, root: Path) -> bool:
     return _matches_ledger_pattern(path, pattern)
 
 
+def _is_ledger_admin_target(target: str, root: Path) -> bool:
+    """Whether a write creates or maintains a ledger under the operator's dev-plugin consent.
+
+    The terminal-ledger check no longer fails closed with the flag, so setup writes that were
+    previously reachable only through the missing-contract window need an explicit path here.
+    Only ledger administration is covered: the contract, matching task files, the mirror and
+    selector directories, and the plugin's own tree. The run journal stays gate-owned.
+    """
+    path = Path(target.strip().strip("\"'`")).expanduser()
+    if not path.is_absolute():
+        path = root / path
+    path = path.resolve()
+    if path.name.endswith(".bugfixer.jsonl"):
+        return False
+    if _is_setup_target(target, root):
+        return True
+    selector_dir = (root / ".dg_bug_fixer").resolve()
+    return selector_dir in path.parents
+
+
+def _is_dev_plugin_ledger_write(
+    tool: str, args: dict[str, Any], root: Path, mcp_servers: Sequence[str] = ()
+) -> bool:
+    """Whether this is a ledger-administration write permitted by ``--dev-plugin``."""
+    try:
+        is_write, detail = _is_write_attempt(tool, args, mcp_servers=mcp_servers)
+    except (UnknownToolError, UnreadableCommandError):
+        return False
+    if not is_write or not detail:
+        return False
+    targets = _shell_write_targets(detail) if tool in _SHELL_TOOLS else [detail]
+    return bool(targets) and all(_is_ledger_admin_target(target, root) for target in targets)
+
+
 def _matches_ledger_pattern(path: Path, pattern: str) -> bool:
     """Whether a path is the file the contract names as its ledger.
 
@@ -5840,7 +5881,7 @@ def main(argv: list[str] | None = None) -> int:
         _fail_closed(f"cannot read the hook payload: {exc}")
 
     try:
-        ledger = _resolve_ledger(event, args.ledger)
+        ledger = _resolve_ledger(event, args.ledger, dev_plugin=args.dev_plugin)
     except (ContractMissingError, LedgerNotFoundError) as exc:
         # A project that cannot be configured is not "no run under way": the plugin has been
         # wired here and cannot do its job, so it says why and stops (spec §0). Two writes stay
@@ -5879,6 +5920,13 @@ def main(argv: list[str] | None = None) -> int:
         # The message already ends with what to do; appending a generic "fill it in" would fit
         # placeholders and mislead here, where the field is filled and the project is the problem.
         _fail_closed(contract_problems[0].rstrip())
+    # TASK-101: the flag is the operator's consent to work on the guard. With a terminal ledger
+    # now active, creating or selecting the next ledger would otherwise be refused by phase 5.
+    if args.dev_plugin and _is_dev_plugin_ledger_write(
+        tool, tool_args, _project_root(event), _declared_mcp_servers(event)
+    ):
+        _emit(Verdict(allow=True))
+        return EXIT_ALLOW
     verdict = decide(
         ledger=ledger,
         tool=tool,

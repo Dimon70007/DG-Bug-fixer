@@ -780,7 +780,7 @@ shorter to type.
 
 | Situation | How | What stays in force |
 |---|---|---|
-| Developing the plugin itself, with its own gate installed in that repository | `--dev-plugin` on the gate CLI (`bugfixer gate --dev-plugin`); installed hook manifests do **not** bake this flag in | everything else: project-code edits, caps, statuses, secrets |
+| Developing the plugin itself, with its own gate installed in that repository | `--dev-plugin` on the gate CLI (`bugfixer gate --dev-plugin`); installed hook manifests do **not** bake this flag in | the flag is the operator's consent: a terminal selected ledger stays active instead of failing closed, reads/read-only tooling/git run, and plugin-tree and ledger-administration writes are allowed; project boundary, secret scan, phase rules and attempt caps stay in force |
 | The ledger is an actual bug-fix run | a `Phase gate: on` line, on its own line, in the task file | the phase prohibition plus all independent checks |
 | The ledger is an ordinary configuration, migration, or tooling task | no phase-gate marker | project boundary, secret scan, statuses, journal, and attempt limits |
 | An existing ledger still carries the compatibility marker | a `Phase gate: off` line, on its own line, in the task file | everything except the phase prohibition |

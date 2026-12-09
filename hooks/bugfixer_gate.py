@@ -972,6 +972,30 @@ _SAFE_TOOLS: Final[frozenset[str]] = frozenset(
 #: so it is allowed during a run. Refusing it denied phase 3 its only search channel.
 _MCP_PREFIXES: Final[tuple[str, ...]] = ("mcp:", "mcp__")
 
+#: Verbs that mean an MCP call mutates remote state (vector DB, indexes, collections).
+#: Project-FS classification still treats ``mcp:`` as a non-write; when no ledger can be
+#: selected we refuse these so an ambiguous run cannot rebuild or wipe remote stores
+#: (TASK-102.3).
+_MCP_REMOTE_MUTATION_VERBS: Final[frozenset[str]] = frozenset(
+    {
+        "index",
+        "reindex",
+        "clear",
+        "add",
+        "create",
+        "delete",
+        "remove",
+        "put",
+        "upload",
+        "drop",
+        "write",
+        "edit",
+        "insert",
+        "append",
+        "truncate",
+    }
+)
+
 
 def _declared_mcp_servers(event: dict[str, Any]) -> tuple[str, ...]:
     """MCP server names the harness declared for this call.
@@ -1011,6 +1035,95 @@ def _is_mcp_tool(tool: str, servers: Sequence[str]) -> bool:
         True when the name is ``<declared server>_<tool>``.
     """
     return any(tool.startswith(f"{server}_") for server in servers)
+
+
+def _mcp_bare_name(tool: str) -> str:
+    """Strip an MCP harness prefix, leaving the tool's own name.
+
+    Args:
+        tool: Lowercased tool name as the harness sent it.
+
+    Returns:
+        Name without ``mcp:`` / ``mcp__``.
+    """
+    if tool.startswith("mcp:"):
+        return tool[4:]
+    if tool.startswith("mcp__"):
+        return tool[5:]
+    return tool
+
+
+def _is_remote_mutating_mcp(
+    tool: str, args: dict[str, Any], mcp_servers: Sequence[str]
+) -> bool:
+    """Whether this call is MCP that mutates remote (non-project) state.
+
+    Args:
+        tool: Lowercased tool name.
+        args: Tool arguments (may carry a proxy / namespace).
+        mcp_servers: Declared MCP server names.
+
+    Returns:
+        ``True`` when the call should be refused without a determinate ledger.
+    """
+    effective = tool
+    inner = _unwrap_proxy(tool, args)
+    if inner is not None:
+        effective = inner[0]
+    looks_mcp = (
+        effective.startswith(_MCP_PREFIXES)
+        or tool.startswith(_MCP_PREFIXES)
+        or _is_mcp_tool(effective, mcp_servers)
+        or _is_mcp_tool(tool, mcp_servers)
+    )
+    if not looks_mcp:
+        namespace = ""
+        for key in ("namespace", "mcp_server", "server"):
+            value = args.get(key)
+            if isinstance(value, str) and value.strip():
+                namespace = value.strip().lower()
+                break
+        # Cursor's own namespace is not remote MCP; anything else on a proxy is.
+        if not namespace or namespace == "cursor":
+            return False
+        looks_mcp = True
+    if not looks_mcp:
+        return False
+    bare = _mcp_bare_name(effective)
+    tokens = _name_tokens(bare)
+    return any(token in _MCP_REMOTE_MUTATION_VERBS for token in tokens) or _name_says_write(bare)
+
+
+def _allowed_without_ledger(
+    tool: str, args: dict[str, Any], *, mcp_servers: Sequence[str] = ()
+) -> bool:
+    """Whether a call may proceed when no single ledger can be selected.
+
+    Ambiguous or unreadable ledgers fail closed for writes and remote-mutating MCP
+    (TASK-102.3); ordinary reads and read-only RAG stay open.
+
+    Args:
+        tool: Lowercased tool name.
+        args: Tool arguments.
+        mcp_servers: Declared MCP server names.
+
+    Returns:
+        ``True`` when the call is read-only retrieval and safe without a run ledger.
+    """
+    try:
+        is_write, detail = _is_write_attempt(tool, args, mcp_servers=mcp_servers)
+    except (UnknownToolError, UnreadableCommandError):
+        return False
+    if is_write:
+        return False
+    if tool in _SHELL_TOOLS:
+        if _escalation_in(detail or ""):
+            return False
+        if _is_inline_script(detail):
+            return False
+    if _is_remote_mutating_mcp(tool, args, mcp_servers):
+        return False
+    return True
 #: Ledger lines that select the phase-gate mode. Anchored: a ledger describing a
 #: marker must not satisfy either selector.
 _PHASE_GATE_ON_RE: Final[re.Pattern[str]] = re.compile(
@@ -1738,6 +1851,12 @@ def _is_write_attempt(
             "write, so the gate cannot tell a read from a delete "
             f"(keys seen: {sorted(args)}). Rename the tool or use a known one."
         )
+    # No place/command: the name is the only signal. `list_collections` via CallDynamicTool is this
+    # shape; refusing it as unknown blocked RAG while a ledger was ambiguous (TASK-102.3).
+    if _name_says_write(tool):
+        return True, _target_path(args) or tool
+    if _name_says_read(tool):
+        return False, ""
     raise UnknownToolError(
         f"tool {tool!r} is neither a known write tool, a known shell tool, nor a known "
         "read-only tool, and its payload names neither a place nor a command "
@@ -5894,6 +6013,15 @@ def main(argv: list[str] | None = None) -> int:
         # initialisation, so these forms are open while the contract is still `not yet`.
         # See `_is_env_setup_window` for why the scope is the environment, not the linter alone.
         if _is_env_setup_window(tool, tool_args):
+            _emit(Verdict(allow=True))
+            return EXIT_ALLOW
+        # TASK-102.3: LedgerNotFoundError (ambiguous mtime, empty pattern, all retired) used to
+        # deny *every* tool, including read-only RAG MCP. Writes and remote-mutating MCP stay
+        # fail-closed; reads and retrieval MCP may proceed without a selected ledger.
+        # ContractMissingError still fails closed: without a contract there is no run (§0).
+        if isinstance(exc, LedgerNotFoundError) and _allowed_without_ledger(
+            tool, tool_args, mcp_servers=_declared_mcp_servers(event)
+        ):
             _emit(Verdict(allow=True))
             return EXIT_ALLOW
         _fail_closed(str(exc))

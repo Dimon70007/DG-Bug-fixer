@@ -109,13 +109,8 @@ def test_a_contract_whose_pattern_matches_nothing_is_refused_loudly(tmp_path: Pa
     assert "tasks/TASK-*.md" in message, f"the refusal does not name the pattern: {message}"
 
 
-def test_two_equally_new_ledgers_are_refused_with_the_candidates_named(tmp_path: Path) -> None:
-    """Ambiguity was answered with silence; naming both files is what lets a human choose.
-
-    The timestamps are forced equal with ``os.utime``: two files written one after another on a
-    filesystem with sub-second resolution get different mtimes, so writing them in a loop would
-    test nothing and pass for the wrong reason.
-    """
+def _project_with_tied_ledgers(tmp_path: Path) -> Path:
+    """Contract + two live ledgers with identical mtime (TASK-102.3 ambiguity fixture)."""
     import os
 
     (tmp_path / "bug-fixer.project.md").write_text(
@@ -132,12 +127,84 @@ def test_two_equally_new_ledgers_are_refused_with_the_candidates_named(tmp_path:
     stamp = 1_700_000_000
     for path in paths:
         os.utime(path, (stamp, stamp))
+    return tmp_path
+
+
+def test_two_equally_new_ledgers_are_refused_with_the_candidates_named(tmp_path: Path) -> None:
+    """Ambiguity was answered with silence; naming both files is what lets a human choose.
+
+    The timestamps are forced equal with ``os.utime``: two files written one after another on a
+    filesystem with sub-second resolution get different mtimes, so writing them in a loop would
+    test nothing and pass for the wrong reason.
+    """
+    _project_with_tied_ledgers(tmp_path)
 
     result = _run(_WRITE, tmp_path)
     assert result.returncode == 2
     message = json.loads(result.stdout)["agent_message"]
     assert "TASK-1.md" in message and "TASK-2.md" in message, message
     assert "--ledger" in message, f"the refusal does not offer the way to disambiguate: {message}"
+
+
+def test_tied_ledgers_allow_readonly_mcp_list_collections(tmp_path: Path) -> None:
+    """TASK-102.3: ambiguous ledger must not block read-only RAG MCP."""
+    _project_with_tied_ledgers(tmp_path)
+
+    result = _run({"tool_name": "MCP:list_collections", "tool_input": {}}, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["permission"] == "allow"
+
+
+def test_tied_ledgers_allow_readonly_mcp_search_code(tmp_path: Path) -> None:
+    """TASK-102.3: semantic code search stays open while the ledger is ambiguous."""
+    _project_with_tied_ledgers(tmp_path)
+
+    result = _run(
+        {
+            "tool_name": "MCP:search_code",
+            "tool_input": {"path": "/repo", "query": "gate ledger"},
+        },
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["permission"] == "allow"
+
+
+def test_tied_ledgers_allow_read_tool(tmp_path: Path) -> None:
+    """TASK-102.3: ordinary Read is not collateral damage of ledger ambiguity."""
+    _project_with_tied_ledgers(tmp_path)
+
+    result = _run({"tool_name": "Read", "tool_input": {"path": "src/a.py"}}, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["permission"] == "allow"
+
+
+def test_tied_ledgers_deny_mcp_index_codebase(tmp_path: Path) -> None:
+    """TASK-102.3: remote-mutating MCP stays fail-closed until the ledger is determinate."""
+    _project_with_tied_ledgers(tmp_path)
+
+    result = _run(
+        {"tool_name": "MCP:index_codebase", "tool_input": {"path": "/repo"}},
+        tmp_path,
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    message = json.loads(result.stdout)["agent_message"]
+    assert "TASK-1.md" in message and "TASK-2.md" in message, message
+
+
+def test_tied_ledgers_deny_mcp_add_documents(tmp_path: Path) -> None:
+    """TASK-102.3: add_documents mutates the vector store — refuse under ambiguity."""
+    _project_with_tied_ledgers(tmp_path)
+
+    result = _run(
+        {
+            "tool_name": "MCP:add_documents",
+            "tool_input": {"collection": "c", "documents": [{"id": "1", "text": "x"}]},
+        },
+        tmp_path,
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "same timestamp" in json.loads(result.stdout)["agent_message"]
 
 
 def test_a_missing_ledger_can_still_be_created(tmp_path: Path) -> None:

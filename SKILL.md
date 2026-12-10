@@ -10,7 +10,7 @@ description: >
   неожиданном поведении или регрессии; правка production-кода разрешена только в фазе 4 и только
   как проба названной гипотезы.
 metadata:
-  version: "3.5.3"
+  version: "3.5.4"
   category: debugging
 ---
 
@@ -524,6 +524,14 @@ exists to produce.
 **Separate the sources' facts from your own assumptions.** Mixing them turns a guess into
 "evidence".
 
+**A repair outside the project is proposed here, not performed here.** If the cause lives in a
+named directory outside the project, ask with `question` — three options with pros/cons and the
+exact paths — then print `bugfixer allow-outside <task> add <paths>` and stop. The operator runs it
+in their terminal: that is the approval, and it writes one canonical line in the task file, an
+append-only grant proof in the journal and the refreshed mirror. You cannot write that block or
+the journal yourself, and the gate will not accept a command you ran instead of the operator.
+Phase 3 still does no external write.
+
 **Leaving phase 3.** The phase is over when the queue holds a hypothesis nobody has probed and the
 merge was checked. Then **you call**:
 
@@ -546,6 +554,11 @@ because a working read needs a subtask to work on.
 | Step | Action | Record |
 |---|---|---|
 | 4.0 | **Confirm the active hypothesis.** The marker was already set by the entry or step 4.9a — do not rewrite it. No marker — that is a refusal, not a guess | `Working on: H<n>` only if empty |
+
+An approved path from `Out-of-project writes:` is written **only** with `Working on: H<n>` on the
+active hypothesis, and only by the hypothesis that needed it. Before a destructive overwrite, put a
+copy in `backups/` inside the project and name that path in `### F<n>`. The approval adds an area
+outside the project; it does not make the write a read or skip the proof check.
 | 4.1 | Read `Mechanism`, `Prediction`, `Discriminator` — they define what is being checked | — |
 | 4.2 | **Reuse the set from 1.2**, extending it with boundaries and an adjacent scenario. Every test is a numeric indicator | results table + `Corner cases: none — <why>` |
 | 4.3 | **Run 1 (RED): targets only.** All must fail on the original code | `ФАКТ (RED):` |
@@ -1398,8 +1411,10 @@ forbidden. Fields:
 - Do not run `sudo`/`su`/`pkexec` from the agent: print the command for the user.
 - Do not revert via `git checkout -- .` and `git reset --hard`.
 - Do not run tests at a priority above standard (`nice < 0`); not compilation at `nice 19`.
-- Do not write outside the open project, in any phase. System directories (`/tmp` and the like) are
-  refused unconditionally; output goes to the `Raw dumps:` directory or `logs/` (see phase 1).
+- Do not write outside the open project, in any phase, except a path the operator approved through
+  `bugfixer allow-outside` in phase 4 with `Working on: H<n>`. System directories are refused even
+  when listed; output still goes to the `Raw dumps:` directory or `logs/` (see phase 1). An approved
+  path does not lift the sudo ban, the secret scan, the attempt caps or the `--dev-plugin` rule.
 - Do not write code inline into a command: neither `python3 -c`, nor `python3 - <<'PY'`, nor `bash -c`.
   A script belongs in a file in `probes/` (a one-off measurement) or `scripts/` (part of the project),
   then run by name. Do not create scripts in `logs/`: only output goes there.

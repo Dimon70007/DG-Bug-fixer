@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.5.4 — 2026-12-10
+
+### Added
+
+- Operator-approved, single-line `out-of-project-writes` block in the task file, with a
+  versioned grant proof in the journal and re-mirroring (TASK-120). The gate lifts the
+  project boundary only for proved paths outside the system trees; phase rules, the secret
+  scan, sudo and invariant 47 are unchanged. An agent invocation of `allow-outside` is
+  denied as `operator-only`.
+
+tested: 100%
+
 ## 3.5.3 — 2026-12-09
 
 ### Fixed

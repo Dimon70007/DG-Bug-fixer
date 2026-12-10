@@ -217,7 +217,7 @@ one at the skill root, so the skill directory *is* the plugin:
 ```json
 {
   "name": "bug-fixer",
-  "version": "3.5.3",
+  "version": "3.5.4",
   "hooks": "./hooks/hooks-cursor.json"
 }
 ```
@@ -770,6 +770,21 @@ The journal is `tasks/TASK-123.md.bugfixer.jsonl`, beside the task file and outs
 A write to it through a tool is refused, naming the gate as its owner — there is no phase
 number for an agent to edit, which is what the old `.bugfixer.json` sidecar allowed.
 
+The same append-only journal carries the operator's out-of-project grant. The agent only proposes
+paths in phase 3; the operator runs the approval in a terminal:
+
+```bash
+bugfixer allow-outside tasks/TASK-120.md add ~/.colima
+```
+
+The verb writes one canonical `Out-of-project writes:` line inside an explicit fenced block in
+the task file, appends an `out-of-project-grant` proof (`task_id` plus the versioned hash of that
+line) to the journal, and re-mirrors. The gate matches the proof against the active task and lifts
+the project boundary only for those paths in phase 4; system trees, sudo, the secret scan and the
+`--dev-plugin` rule are untouched. An agent invocation of the verb is denied as `operator-only`,
+and a near-miss line in the block fails closed. Re-mirroring refreshes the block in `main.md`
+without regenerating live findings.
+
 A phase pair with two meanings (`4→3`) **requires** `--edge`: the gate refuses to guess which
 one you meant, because they differ in verdict, proof and what happens next.
 
@@ -905,7 +920,8 @@ checked by hand on 2026-12-07, which is why this section names all four instead 
 
 | Version | What it is | Tag |
 |---|---|---|
-| **3.5.3** | Patch release: ambiguous / missing ledger no longer fail-closes read-only tools and retrieval MCP (TASK-102.3); remote-mutating MCP (`index_*`, `clear_*`, `add_documents`, …) still denied until a ledger is determinate; release metadata synchronized. | untagged |
+| **3.5.4** | Patch release: operator-approved `out-of-project-writes` block in the active task, versioned journal proof, operator-only `bugfixer allow-outside` and re-mirroring; the gate lifts the project boundary only for proved paths outside the system trees (TASK-120). Phase rules, secret scan, sudo and invariant 47 are unchanged. | untagged |
+| 3.5.3 | Patch release: ambiguous / missing ledger no longer fail-closes read-only tools and retrieval MCP (TASK-102.3); remote-mutating MCP (`index_*`, `clear_*`, `add_documents`, …) still denied until a ledger is determinate; release metadata synchronized. | untagged |
 | 3.5.2 | Patch release: `--dev-plugin` reaches ledger discovery, so a terminal selected ledger no longer fails closed for reads, tooling or git, and ledger creation stays available; regression tests, docs and release metadata synchronized. | untagged |
 | 3.5.1 | Patch release: sibling-subtask completion before a phase advance, mirror maintenance during partial handoffs, one test-path parser shared by gate and contract reader, installer no longer ships development artifacts, OpenClaw integration, and documentation synchronized with the harness wiring. | `v3.5.1` |
 | 3.5.0 | Version metadata synchronized across the package, plugin manifest, skill metadata, and documentation. | `v3.5.0` |

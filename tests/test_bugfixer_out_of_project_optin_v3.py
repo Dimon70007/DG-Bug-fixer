@@ -186,3 +186,16 @@ def test_inside_project_behaviour_is_unchanged(gate, project):
     _approve(project)
     verdict = _verdict(gate, project, "write", {"file_path": "tests/test_a.py"})
     assert verdict.allow, verdict.reason
+
+
+def test_skill_documents_operator_only_approval_and_phase_4_write():
+    skill = (jrnl.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert "bugfixer allow-outside" in skill
+    assert "Working on: H<n>" in skill
+    assert "operator" in skill and "terminal" in skill
+
+
+def test_the_allowlist_does_not_lift_system_sudo_or_secret_rules():
+    matrix = (jrnl.SKILL_DIR / "references" / "invariant-matrix.json").read_text(encoding="utf-8")
+    assert "TASK-120" in matrix
+    assert "even when listed" in matrix

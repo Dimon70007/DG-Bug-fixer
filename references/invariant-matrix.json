@@ -820,7 +820,7 @@
       ]
     },
     "43": {
-      "text": "**Write only inside the open project.** Any write outside the project and its subdirectories → `deny` with a reason, in any phase, including phase 4. System directories (`/tmp`, `/var`, `/etc`, `/usr`, `/opt`, `/Library`) are forbidden unconditionally. Temporary files live inside the project. Symmetric to the existing §15 rule about `sudo`: system changes are the human's work, the agent prints the command",
+      "text": "**Write only inside the open project.** Any write outside the project and its subdirectories → `deny` with a reason, in any phase, including phase 4; the only exception is a path in the active task's single canonical `Out-of-project writes:` block whose hash has a matching append-only grant proof written by the operator's `bugfixer allow-outside` — that path is writable in phase 4 only. System directories (`/tmp`, `/var`, `/etc`, `/usr`, `/opt`, `/Library`) are forbidden unconditionally, even when listed. Temporary files live inside the project. Symmetric to the existing §15 rule about `sudo`: system changes are the human's work, the agent prints the command",
       "tests": [
         "project_boundary_v3::test_a_write_into_a_system_directory_is_refused",
         "project_boundary_v3::test_the_boundary_is_not_a_phase_rule",
@@ -1431,6 +1431,45 @@
       "tests": [
         "dev_plugin_terminal_ledger_v3::test_dev_plugin_lifts_terminal_ledger_fail_closed",
         "dev_plugin_terminal_ledger_v3::test_dev_plugin_keeps_ledger_creation_open"
+      ]
+    },
+    "TASK-102.3 (ambiguous ledger: reads and retrieval MCP allowed, remote mutation denied)": {
+      "tests": [
+        "fail_loud::test_tied_ledgers_allow_read_tool",
+        "fail_loud::test_tied_ledgers_allow_readonly_mcp_list_collections",
+        "fail_loud::test_tied_ledgers_allow_readonly_mcp_search_code",
+        "fail_loud::test_tied_ledgers_deny_mcp_add_documents",
+        "fail_loud::test_tied_ledgers_deny_mcp_index_codebase"
+      ]
+    },
+    "TASK-120 (operator-approved out-of-project writes)": {
+      "tests": [
+        "out_of_project_grammar_v3::test_constructor_sorts_dedupes_and_keeps_tilde",
+        "out_of_project_grammar_v3::test_hash_is_over_the_versioned_canonical_line",
+        "out_of_project_grammar_v3::test_selector_reads_the_block_and_resolves_tilde",
+        "out_of_project_grammar_v3::test_selector_fails_closed_on_any_noncanonical_line",
+        "out_of_project_grammar_v3::test_a_prefix_line_outside_the_block_fails_closed",
+        "out_of_project_grammar_v3::test_two_blocks_an_empty_block_or_a_broken_marker_fails_closed",
+        "out_of_project_grammar_v3::test_constructor_refuses_a_path_the_grammar_cannot_hash",
+        "out_of_project_grammar_v3::test_replace_block_updates_only_the_block",
+        "cli_allow_outside_v3::test_operator_cli_writes_one_canonical_block_proof_and_mirror",
+        "cli_allow_outside_v3::test_second_approval_merges_paths_and_appends_the_new_proof",
+        "cli_allow_outside_v3::test_cli_refuses_system_dirs_relative_paths_and_a_malformed_existing_block",
+        "cli_allow_outside_v3::test_remirror_refreshes_the_projection_and_keeps_live_main_state",
+        "out_of_project_optin_v3::test_proved_path_is_allowed_in_phase_4",
+        "out_of_project_optin_v3::test_same_path_without_a_proof_is_denied_to_the_user",
+        "out_of_project_optin_v3::test_a_noncanonical_line_fails_closed_even_with_a_matching_hash",
+        "out_of_project_optin_v3::test_a_similar_line_outside_the_block_fails_closed",
+        "out_of_project_optin_v3::test_a_proof_from_another_task_or_hash_does_not_unlock",
+        "out_of_project_optin_v3::test_one_unlisted_target_denies_the_whole_command",
+        "out_of_project_optin_v3::test_system_tree_is_denied_even_in_a_proved_list",
+        "out_of_project_optin_v3::test_a_symlink_escaping_the_project_is_denied",
+        "out_of_project_optin_v3::test_phase_1_and_3_still_deny_an_approved_external_write",
+        "out_of_project_optin_v3::test_an_agent_invocation_of_the_cli_is_operator_only",
+        "out_of_project_optin_v3::test_the_agent_still_cannot_write_the_journal",
+        "out_of_project_optin_v3::test_inside_project_behaviour_is_unchanged",
+        "out_of_project_optin_v3::test_skill_documents_operator_only_approval_and_phase_4_write",
+        "out_of_project_optin_v3::test_the_allowlist_does_not_lift_system_sudo_or_secret_rules"
       ]
     }
   }

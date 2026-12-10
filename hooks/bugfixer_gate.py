@@ -1999,6 +1999,52 @@ def _mirror_module():
     return mirror_module
 
 
+def _allowlist_module():
+    """Import ``bugfixer.out_of_project`` with ``lib/`` on ``sys.path`` when needed."""
+    try:
+        from bugfixer import out_of_project as allowlist
+    except ImportError:
+        lib = Path(__file__).resolve().parents[1] / "lib"
+        if str(lib) not in sys.path:
+            sys.path.insert(0, str(lib))
+        from bugfixer import out_of_project as allowlist
+    return allowlist
+
+
+def _approved_paths(ledger: Path, text: str, root: Path) -> tuple[list[Path], str | None]:
+    """The proved allowlist for this ledger, or an operator-facing problem (TASK-120).
+
+    A near miss in the block, a missing proof or a proof for another task is not a reason to
+    wait for phase 4: the only person who can repair the block is the operator, in a terminal.
+    """
+    module = _allowlist_module()
+    if not module.has_block(text) and not any(
+        line.startswith(module.PREFIX) for line in text.splitlines()
+    ):
+        return [], None
+    try:
+        line = module.line_of(text, project=root)
+        paths = module.selector(text, project=root)
+    except module.MalformedAllowlistError as error:
+        return [], (
+            f"The allowlist in {ledger} is not the single canonical line the operator could have "
+            f"approved: {error}. Ask the operator to run `bugfixer allow-outside <task> add "
+            "<paths>` in their terminal; the agent cannot edit this block or the journal."
+        )
+    proof = journal.last_of(journal.read_events(ledger), "out-of-project-grant")
+    if (
+        proof is None
+        or proof.get("task_id") != _mirror_module().task_id_of(ledger)
+        or proof.get("sha256") != module.hash_line(line)
+    ):
+        return [], (
+            f"The allowlist in {ledger} has no matching operator grant proof for this task. Ask "
+            "the operator to run `bugfixer allow-outside <task> add <paths>` in their terminal; "
+            "the agent cannot grant itself access."
+        )
+    return paths, None
+
+
 def _mirror_ledger_if_present(user_ledger: Path, *, project_root: Path) -> Path | None:
     """Return ``.dg_bug_fixer/tasks/<id>/main.md`` when that mirror exists (TASK-092 ST-3).
 
@@ -4263,6 +4309,18 @@ def _decide(
             verdict_of="unreadable-command",
         )
 
+    # TASK-120: the grant verb is the operator's act of approval. An agent that could run it
+    # could grant itself access, so it is refused before any write/read split or phase rule.
+    if tool in _SHELL_TOOLS and re.search(
+        r"\bbugfixer\s+allow-outside\b", _shell_command(args) or ""
+    ):
+        return _deny(
+            "`bugfixer allow-outside` is the operator's approval, not an agent command. Ask the "
+            "operator to run it in their terminal; the agent cannot write the journal or grant "
+            "itself access (TASK-120).",
+            verdict_of="operator-only",
+        )
+
     if not is_write:
         # Invariant 51: an inline script is refused on its **form**, not on what it does. A
         # read-only `python3 -c` reaches this line because the gate classified it as a read —
@@ -4423,9 +4481,12 @@ def _decide(
             )
 
     phase = read_phase(ledger)
+    allowed, allowlist_problem = _approved_paths(ledger, text, _project_of(ledger))
+    if allowlist_problem:
+        return _deny(allowlist_problem, verdict_of="outside-project")
     # Invariant 43 before every phase rule: the boundary is not a phase question. Told "phase 1
     # forbids this", an agent would wait for phase 4 and try the same out-of-project write again.
-    outside = _outside_project_targets(detail, ledger, tool)
+    outside = _outside_project_targets(detail, ledger, tool, allowed=allowed)
     if outside:
         return _deny(
             "this writes outside the project ("
@@ -4434,7 +4495,9 @@ def _decide(
             "writes to /tmp or any other system directory, in any phase. Keep temporary files "
             "inside the project — the `Raw dumps:` directory of the contract, or the task file "
             "itself. If a system file really has to change, print the command and let the user "
-            "run it (spec §15, invariant 43).",
+            "run it (spec §15, invariant 43). An approved path needs `bugfixer allow-outside "
+            "<task> add <paths>` run by the operator in a terminal; the agent cannot grant "
+            "itself access.",
             verdict_of="outside-project",
         )
     # Invariant 53: phase 4 traces only the secret prohibition and the project boundary. The phase
@@ -5671,7 +5734,9 @@ def _under_a_test_path(landed: Path, prefixes: list[str], root: Path) -> bool:
     return False
 
 
-def _outside_project_targets(detail: str, ledger: Path, tool: str) -> list[str]:
+def _outside_project_targets(
+    detail: str, ledger: Path, tool: str, *, allowed: Sequence[Path] = ()
+) -> list[str]:
     """Write targets that fall outside the project the ledger belongs to.
 
     Spec invariant 43: the plugin works inside the open project and its subdirectories, and
@@ -5684,6 +5749,8 @@ def _outside_project_targets(detail: str, ledger: Path, tool: str) -> list[str]:
         detail: Path or command from the classified call.
         ledger: Ledger being enforced; its project is the boundary.
         tool: Lowercased tool name.
+        allowed: Proved paths from the active task's operator-approved block. A target under
+            one of them is no longer "outside" for this boundary check; system trees still are.
 
     Returns:
         Targets outside the project, in command order. Empty when every target is inside.
@@ -5702,6 +5769,12 @@ def _outside_project_targets(detail: str, ledger: Path, tool: str) -> list[str]:
             candidate = root / candidate
         resolved = _normalized(candidate)
         if resolved == root or root in resolved.parents:
+            continue
+        # System trees are refused even when an operator listed them (TASK-120).
+        if _allowlist_module().is_system_tree(resolved):
+            outside.append(cleaned)
+            continue
+        if any(resolved == path or path in resolved.parents for path in allowed):
             continue
         outside.append(cleaned)
     return outside

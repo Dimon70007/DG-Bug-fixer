@@ -35,6 +35,7 @@ from bugfixer import contract  # noqa: E402
 from bugfixer import active_ledger  # noqa: E402
 from bugfixer import ledger as ledger_module  # noqa: E402
 from bugfixer import mirror as mirror_module  # noqa: E402
+from bugfixer import out_of_project  # noqa: E402
 from bugfixer import readiness  # noqa: E402
 from bugfixer import rules  # noqa: E402
 
@@ -76,6 +77,22 @@ def _hook_module(verb: str) -> ModuleType:
         print(f"bugfixer: {path} is missing; the plugin tree is incomplete", file=sys.stderr)
         raise SystemExit(EXIT_REFUSED)
     spec = importlib.util.spec_from_file_location(f"bugfixer_{verb}_module", path)
+    if spec is None or spec.loader is None:  # pragma: no cover - a `.py` path always has a loader
+        print(f"bugfixer: cannot load {path}", file=sys.stderr)
+        raise SystemExit(EXIT_REFUSED)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _journal_module() -> ModuleType:
+    """Load the append-only journal by path: the operator CLI is its only writer."""
+    path = PLUGIN_ROOT / "hooks" / "bugfixer_journal.py"
+    if not path.is_file():
+        print(f"bugfixer: {path} is missing; the plugin tree is incomplete", file=sys.stderr)
+        raise SystemExit(EXIT_REFUSED)
+    spec = importlib.util.spec_from_file_location("bugfixer_journal_module", path)
     if spec is None or spec.loader is None:  # pragma: no cover - a `.py` path always has a loader
         print(f"bugfixer: cannot load {path}", file=sys.stderr)
         raise SystemExit(EXIT_REFUSED)
@@ -454,6 +471,46 @@ def _mirror(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _allow_outside(args: argparse.Namespace) -> int:
+    """Operator-only grant: write the canonical line, proof and mirror.
+
+    This verb is the approval. An agent that could call it — or write the journal — could grant
+    itself access, so the gate refuses the verb in an agent payload (verdict `operator-only`).
+    """
+    task = Path(args.task).expanduser().resolve()
+    project = mirror_module._project_of(task)
+    if args.action != "add":
+        print("bugfixer allow-outside: only `add <path> [<path> …>` is supported", file=sys.stderr)
+        return EXIT_REFUSED
+    try:
+        text = task.read_text(encoding="utf-8")
+        stray = any(row.startswith(out_of_project.PREFIX) for row in text.splitlines())
+        if stray and not out_of_project.has_block(text):
+            raise ValueError("an `Out-of-project writes:` line outside the block is not approved")
+        existing = (
+            out_of_project.raw_paths(out_of_project.line_of(text, project=project))
+            if out_of_project.has_block(text)
+            else []
+        )
+        line = out_of_project.constructor(existing + args.paths, project=project)
+        task.write_text(out_of_project.replace_block(text, line), encoding="utf-8")
+        task_id = mirror_module.task_id_of(task)
+        _journal_module().append_event(
+            task,
+            event="out-of-project-grant",
+            why=f"operator approved {task_id} out-of-project paths",
+            task_id=task_id,
+            sha256=out_of_project.hash_line(line),
+        )
+        mirror_module.build_mirror(task)
+    except (OSError, ValueError) as error:
+        print(f"bugfixer allow-outside: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    print(f"{task}: {line}")
+    print(f"grant proof: sha256={out_of_project.hash_line(line)}")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and dispatch.
 
@@ -576,11 +633,21 @@ def main(argv: list[str] | None = None) -> int:
         help="path of the full report file in the mirror (for --brief-report)",
     )
 
+    allow = sub.add_parser(
+        "allow-outside", help="operator approval of paths outside the project (TASK-120)"
+    )
+    allow.add_argument("task", help="task file holding the single source of truth")
+    allow.add_argument("action", choices=["add"])
+    allow.add_argument("paths", nargs="+", help="absolute paths or ~/... (no commas or spaces)")
+
     for verb, script in _HOOK_MODULES.items():
         sub.add_parser(verb, help=f"delegate to hooks/{script}; arguments pass through")
     sub.add_parser("hooks", help="verify that each harness blocks when the gate denies")
 
     args = parser.parse_args(arguments)
+
+    if args.verb == "allow-outside":
+        return _allow_outside(args)
 
     if args.verb in {"init", "doctor", "select", "new", "read", "mirror"}:
         if args.verb == "new":

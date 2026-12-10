@@ -26,7 +26,7 @@ JOURNAL_SUFFIX: Final[str] = ".bugfixer.jsonl"
 
 #: Event kinds §5.4 allows. A typo would otherwise sit in the file unread and unreadable.
 EVENT_KINDS: Final[frozenset[str]] = frozenset(
-    {"start", "advance", "deny", "verdict", "status", "end"}
+    {"start", "advance", "deny", "verdict", "status", "end", "out-of-project-grant"}
 )
 
 #: Fields every record carries.

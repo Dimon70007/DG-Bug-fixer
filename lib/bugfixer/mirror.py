@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from . import ledger, perms
+from . import ledger, out_of_project, perms
 
 #: Exit: mirror matches the recorded hash.
 EXIT_OK: Final[int] = 0
@@ -158,6 +158,23 @@ def _subtask_path_for_id(paths: list[Path], st_id: str) -> Path | None:
     return None
 
 
+def _sync_allowlist_block(main: Path, user_text: str) -> None:
+    """Carry the operator's fenced block into main.md without regenerating live state.
+
+    A malformed block is a hard error: a mirror that silently dropped it would make the gate
+    read a different task from the one the operator approved.
+    """
+    line = (
+        out_of_project.line_of(user_text, project=_project_of(main))
+        if out_of_project.has_block(user_text)
+        else None
+    )
+    body = main.read_text(encoding="utf-8")
+    updated = out_of_project.replace_block(body, line)
+    if updated != body:
+        main.write_text(updated, encoding="utf-8")
+
+
 def build_mirror(user_file: Path, *, project: Path | None = None) -> MirrorResult:
     """Create or refresh the mirror from the user's file without modifying that file.
 
@@ -219,6 +236,8 @@ def build_mirror(user_file: Path, *, project: Path | None = None) -> MirrorResul
         main.write_text(main_body, encoding="utf-8")
         main.chmod(perms.FILE_MODE)
     # TASK-092 ST-2: an existing main.md is live run state — never regenerate it.
+    # TASK-120: only the operator's fenced allowlist block is refreshed from the user file.
+    _sync_allowlist_block(main, text)
 
     written: list[Path] = []
     for index, (st_id, st_title, _) in enumerate(subtasks, start=1):

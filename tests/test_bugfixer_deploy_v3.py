@@ -644,16 +644,23 @@ def test_an_early_bugfix_run_is_never_called_tooling(body: str) -> None:
 # --- the verifier tells the truth ------------------------------------------
 
 
-def test_verifier_reports_a_binary_outside_path() -> None:
-    """``shutil.which`` alone called ``cursor-agent`` missing while it was installed."""
+def test_verifier_reports_a_binary_outside_path(monkeypatch) -> None:
+    """``shutil.which`` alone called ``cursor-agent`` missing while it was installed.
+
+    The stand is inside the plugin: a test must never write into the operator's home just to
+    prove a classifier. ``shutil.which`` is pinned to a miss because this machine happens to
+    have ``~/.local/bin`` on PATH — that is environment, not the rule under test.
+    """
     module = _load("verify_harnesses_test", _VERIFY)
-    fake = module._OFF_PATH_DIRS[0] / "definitely-not-on-path-tool"
-    if not module._OFF_PATH_DIRS[0].is_dir():
-        pytest.skip("no off-PATH install directory on this machine")
+    stand = _SKILL / "logs" / "stands" / "task120-off-path"
+    stand.mkdir(parents=True, exist_ok=True)
+    fake = stand / "definitely-not-on-path-tool"
     fake.write_text("#!/bin/sh\n", encoding="utf-8")
     fake.chmod(0o700)
+    monkeypatch.setattr(module, "_OFF_PATH_DIRS", (stand,))
+    monkeypatch.setattr(module.shutil, "which", lambda binary: None)
     try:
-        row = module._classify("cursor", "definitely-not-on-path-tool", fake.with_suffix(".json"))
+        row = module._classify("cursor", "definitely-not-on-path-tool", stand / "no-config.json")
         assert row.verdict == "found-outside-path"
         assert row.installed is True
     finally:

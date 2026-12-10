@@ -143,7 +143,24 @@ def test_the_cli_reads_the_declared_servers_from_the_event(project: Path) -> Non
     assert json.loads(result.stdout)["permission"] == "allow"
 
 
-def test_the_cli_without_the_declaration_keeps_failing_closed(project: Path) -> None:
-    """An older plugin that sends no declaration gets the old answer: deny."""
+def test_the_cli_without_the_declaration_classifies_the_payload(project: Path) -> None:
+    """Invariant 52: the payload decides. `_health` says read, so no declaration is needed.
+
+    Before TASK-102.3 an undeclared name failed closed here; that answer made a read-only
+    health check unusable under an older plugin, so it is no longer the rule.
+    """
     result = _run({"tool_name": "agent-search_health", "tool_input": {}}, project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["permission"] == "allow"
+
+
+def test_the_cli_without_a_declaration_still_denies_a_write_payload(project: Path) -> None:
+    """The absence of a server declaration is not a write exemption (invariant 52)."""
+    result = _run(
+        {
+            "tool_name": "agent-search_write_file",
+            "tool_input": {"path": "src/written.py", "content": "x = 2\n"},
+        },
+        project,
+    )
     assert result.returncode == 2, result.stdout + result.stderr

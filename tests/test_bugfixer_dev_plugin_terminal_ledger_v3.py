@@ -62,18 +62,30 @@ def _run(project: Path, tool: str, args: dict[str, object], *flags: str) -> subp
         ("Bash", {"command": "cat tasks/TASK-099.md"}),
     ],
 )
-def test_dev_plugin_lifts_terminal_ledger_fail_closed(
+def test_a_terminal_ledger_no_longer_blocks_reads(
     terminal_project: Path, tool: str, args: dict[str, object]
 ) -> None:
-    """Without the flag the terminal ledger fails closed; with it the call is classified."""
+    """TASK-102.3 opened reads when no ledger is determinate; a closed run bans writes, not reads.
+
+    TASK-101's original expectation ("reads fail closed without --dev-plugin") was true before
+    that decision and is stale now. The flag's remaining, tested effect is ledger administration
+    (the next test); this one holds the line that reads stay open in both modes.
+    """
     without = _run(terminal_project, tool, args)
-    assert without.returncode == 2, without.stdout
-    assert json.loads(without.stdout)["verdict"] == "fail-closed"
-    assert "terminal" in json.loads(without.stdout)["agent_message"]
+    assert without.returncode == 0, without.stdout
+    assert json.loads(without.stdout)["permission"] == "allow"
 
     with_flag = _run(terminal_project, tool, args, "--dev-plugin")
     assert with_flag.returncode == 0, with_flag.stdout
     assert json.loads(with_flag.stdout)["permission"] == "allow"
+
+
+def test_a_terminal_ledger_still_refuses_code_writes(terminal_project: Path) -> None:
+    """Opening reads did not open production writes, with or without the flag."""
+    args = {"file_path": "src/a.py", "contents": "x = 2\n"}
+    for flags in ((), ("--dev-plugin",)):
+        result = _run(terminal_project, "Write", args, *flags)
+        assert result.returncode == 2, result.stdout
 
 
 @pytest.mark.parametrize("path", ["tasks/TASK-100.md", ".dg_bug_fixer/tasks/TASK-100/main.md"])

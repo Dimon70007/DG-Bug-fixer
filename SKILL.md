@@ -1414,7 +1414,8 @@ forbidden. Fields:
 - Do not write outside the open project, in any phase, except a path the operator approved through
   `bugfixer allow-outside` in phase 4 with `Working on: H<n>`. System directories are refused even
   when listed; output still goes to the `Raw dumps:` directory or `logs/` (see phase 1). An approved
-  path does not lift the sudo ban, the secret scan, the attempt caps or the `--dev-plugin` rule.
+  path does not lift the privilege rule, the secret scan, the attempt caps or the `--dev-plugin`
+  rule.
 - Do not write code inline into a command: neither `python3 -c`, nor `python3 - <<'PY'`, nor `bash -c`.
   A script belongs in a file in `probes/` (a one-off measurement) or `scripts/` (part of the project),
   then run by name. Do not create scripts in `logs/`: only output goes there.

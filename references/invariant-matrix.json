@@ -1378,7 +1378,8 @@
         "opencode_v3::test_the_server_prefix_needs_a_separator",
         "opencode_v3::test_code_mode_stays_refused",
         "opencode_v3::test_the_cli_reads_the_declared_servers_from_the_event",
-        "opencode_v3::test_the_cli_without_the_declaration_keeps_failing_closed",
+        "opencode_v3::test_the_cli_without_the_declaration_classifies_the_payload",
+        "opencode_v3::test_the_cli_without_a_declaration_still_denies_a_write_payload",
         "deploy_v3::test_the_opencode_target_places_the_v2_plugin",
         "deploy_v3::test_the_opencode_target_no_longer_reports_an_unwired_gate",
         "deploy_v3::test_uninstall_removes_the_v2_plugin",
@@ -1429,7 +1430,8 @@
     },
     "TASK-101 (dev-plugin consent: terminal ledger, reads, git, ledger administration)": {
       "tests": [
-        "dev_plugin_terminal_ledger_v3::test_dev_plugin_lifts_terminal_ledger_fail_closed",
+        "dev_plugin_terminal_ledger_v3::test_a_terminal_ledger_no_longer_blocks_reads",
+        "dev_plugin_terminal_ledger_v3::test_a_terminal_ledger_still_refuses_code_writes",
         "dev_plugin_terminal_ledger_v3::test_dev_plugin_keeps_ledger_creation_open"
       ]
     },
